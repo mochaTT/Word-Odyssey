@@ -1,5 +1,5 @@
-// 通常は更新不要。キャッシュを全部作り直したいときだけ上げる (v1 → v2 ...)
-const VERSION = 'v1';
+// キャッシュを作り直したいときは VERSION を上げる (v2 → v3 ...)
+const VERSION = 'v2';
 const CACHE = 'word-odyssey-' + VERSION;
 const ASSETS = [
   './',
@@ -7,10 +7,11 @@ const ASSETS = [
   './script.js',
   './style.css',
   './data.js',
+  './dict.js',
   './manifest.json',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/apple-touch-icon.png'
+  './icons/icon_180.png',
+  './icons/icon_192.png',
+  './icons/icon_512.png'
 ];
 
 self.addEventListener('install', e => {
@@ -53,7 +54,7 @@ self.addEventListener('fetch', e => {
         cache.match(req, { ignoreSearch: true }).then(hit => {
           const net = fetch(req)
             .then(res => { if (res.ok) cache.put(req, res.clone()); return res; })
-            .catch(() => hit);
+            .catch(() => hit || (req.mode === 'navigate' ? cache.match('./index.html') : undefined));
           return hit || net;
         })
       )

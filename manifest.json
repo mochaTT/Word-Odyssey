@@ -1,17 +1,37 @@
 {
   "name": "Word Odyssey",
   "short_name": "Word Odyssey",
-  "description": "英単語と、あなたの冒険を。",
+  "description": "英単語と、あなたの冒険を。自分で単語を追加して学習できる冒険型の単語アプリ。",
+  "id": "./index.html",
   "lang": "ja",
+  "dir": "ltr",
+  "categories": [
+    "education"
+  ],
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#eef7f3",
-  "theme_color": "#12525c",
+  "background_color": "#eef5f0",
+  "theme_color": "#0f3d46",
   "icons": [
-    { "src": "icons/icon_192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon_512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon_512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "icons/icon_192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "icons/icon_512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "icons/icon_512.png",
+      "type": "image/png"
+    }
   ]
 }
