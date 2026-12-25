@@ -10,7 +10,7 @@ function defaultState(){
     totalStudied:0, totalMastered:0, unlockedStage:0, activeStage:0,
     splitMode:false, splitStats:{}, answerMode:'choice',
     customWords:[], nextCustomId:CUSTOM_BASE, theme:'auto',
-    tickets:3, gacha:{ counts:{}, pity:0, totalPulls:0 }, equippedDecos:[], missions:null, loginBonus:null };
+    tickets:3, gacha:{ counts:{}, pity:0, totalPulls:0 }, equippedDecos:[], missions:null, loginBonus:null, game:null };
 }
 function load(){
   try{ const raw = localStorage.getItem('wordOdysseySave'); state = raw ? JSON.parse(raw) : defaultState(); }
@@ -34,10 +34,20 @@ function load(){
   state.equippedDecos = state.equippedDecos.filter(id=>GACHA_ITEMS.some(i=>i.id===id)).slice(0,3);
   ensureMissions();
   ensureLoginBonus();
+  ensureGame();
+  ensureShop();
+  ensureExtras();
+  ensureCurrentEvent();
   if(state.todayDate !== new Date().toDateString()){ state.todayDate = new Date().toDateString(); state.todayCount = 0; }
+  const keepSaved = state.savedSession;   // save()で消えないよう退避（restoreSessionで戻す）
   save();
+  state.savedSession = keepSaved;
 }
-function save(){ syncMastered(); try{ localStorage.setItem('wordOdysseySave', JSON.stringify(state)); }catch(e){} }
+function save(){
+  syncMastered();
+  if(state) state.savedSession = serializeSession();
+  try{ localStorage.setItem('wordOdysseySave', JSON.stringify(state)); }catch(e){}
+}
 // 定着数はカウンタではなく学習記録から数え直す（削除・復元でもずれない）
 function syncMastered(){
   if(!state) return;
@@ -177,7 +187,7 @@ function startWeakSession(){
   const split = !!state.splitMode;
   const items = weakItems(split);
   if(items.length===0){ toast('間違えた問題はまだありません'); return; }
-  session = { kind:'weak', stage:state.activeStage, round:1, queue: shuffle(items.slice()), review:[], total: items.length, answered:0, correct:0, split, weak:true, card: state.answerMode==='card' };
+  session = { kind:'weak', stage:state.activeStage, round:1, queue: shuffle(items.slice()), review:[], total: items.length, answered:0, correct:0, split, weak:true, card: state.answerMode==='card', combo:0, maxCombo:0 };
   showScreen('study');
   nextQuestion();
 }
@@ -304,6 +314,7 @@ function undo(){
   state = JSON.parse(s.state); save();
   session.queue = s.queue; session.review = s.review; session.round = s.round;
   session.answered = s.answered; session.correct = s.correct||0; session.current = s.cur; session.snap = null;
+  session.answeredCurrent = false; save();
   invalidateCaches();
   renderQuestion();
   if(session.card) revealCard();   // カード式は答えを表示した状態に戻す
@@ -321,10 +332,10 @@ function renderMode(){
   });
   const words = stageWords(state.activeStage);
   const desc = document.getElementById('homeModeDesc');
-  if(state.splitMode){
+  if(desc && state.splitMode){
     const n = buildItems(words, true).length;
     desc.textContent = '①②…と番号が付いた意味を1つずつ出題します（このエリア：'+words.length+'語 → '+n+'問）';
-  } else {
+  } else if(desc) {
     desc.textContent = '1語につき、すべての意味をまとめて出題します';
   }
   document.querySelectorAll('#answerSeg button').forEach(b=>{
@@ -465,16 +476,21 @@ function renderWorldCard(elId, badgeText, ratio, stage){
 }
 
 
-function showScreen(name){
+function showScreen(name, opts){
   if(name==='study' && !session){
     toast('ホームの「学習をはじめる」から始めてね');
     return;
   }
+  if(!(opts && (opts.fromHistory || opts.noHistory)) && name!==currentScreen){
+    try{ history.pushState({ screen:name }, ''); }catch(e){}
+  }
+  currentScreen = name;
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   document.getElementById('screen-'+name).classList.add('active');
-  const navFor = { home:'home', mywords:'home', gacha:'home', world:'home',
-    missions:'missions', dict:'dict', menu:'menu', study:'' }[name];
+  const navFor = { home:'home', mywords:'home', gacha:'home', charms:'home', world:'home',
+    missions:'missions', dict:'dict', menu:'menu', achievements:'menu', shop:'home', event:'home', calendar:'menu', titles:'menu', areadex:'home', gachafx:'home', gacharesult:'home', gachareveal:'home', study:'' }[name];
   document.body.classList.toggle('studying', name==='study');
+  document.body.classList.toggle('gachaing', name==='gachafx' || name==='gacharesult' || name==='gachareveal');
   document.querySelectorAll('nav button').forEach(b=>{
     const on = b.dataset.scr===navFor;
     b.classList.toggle('active', on);
@@ -485,9 +501,15 @@ function showScreen(name){
   if(name==='world') renderWorld();
   if(name==='dict') renderDict();
   if(name==='mywords') renderMyWords();
-  if(name==='missions'){ renderMissions(); renderLoginBonus(); }
-  if(name==='gacha') renderGacha();
+  if(name==='missions'){ renderMissions(); renderLoginBonus(); renderMonthlyLogin(); }
+  if(name==='gacha' || name==='charms') renderGacha();
   if(name==='menu') renderMenu();
+  if(name==='achievements') renderAchievements();
+  if(name==='shop') renderShop();
+  if(name==='event') renderEvent();
+  if(name==='calendar') renderCalendar();
+  if(name==='titles') renderTitles();
+  if(name==='areadex') renderAreaDex();
 }
 
 function renderTopStat(prefix){
@@ -503,13 +525,24 @@ function renderHome(){
   const words = stageWords(s);
   const ratio = words.length ? stageMasteredCount(s)/words.length : 0;
   renderTopStat('home');
-  document.getElementById('homeExpLine').textContent = '次のレベルまで あと '+(100-expInLevel())+' EXP';
+  renderHomeTitle();
+  const freeBadge = document.getElementById('homeFreeBadge');
+  freeBadge.style.display = freeGachaAvailable() ? 'flex' : 'none';
   renderWorldCard('homeWorld', AREA_NAMES[s%AREA_NAMES.length], ratio, s);
   document.getElementById('homeToday').textContent = Math.min(state.todayCount,DAILY_GOAL)+' / '+DAILY_GOAL+'語';
   const todayPct = Math.min(100, Math.round(100*state.todayCount/DAILY_GOAL));
   document.getElementById('homeTodayBar').style.width = todayPct+'%';
   document.getElementById('homeTodayWrap').setAttribute('aria-valuenow', todayPct);
   renderGameSummary();
+  document.getElementById('homeBossSub').textContent =
+    bossName(s)+'｜討伐 '+(state.game.bossWins[s]||0)+'回';
+  document.getElementById('homeStreak').textContent =
+    state.game.streak.days>0 ? state.game.streak.days+'日連続学習中' : '今日学習すると連続記録スタート';
+  const evNow = ensureCurrentEvent();
+  document.getElementById('homeEventSub').textContent = evNow.name+'｜'+state.game.event.points+'pt';
+  const achN = claimableAchievements();
+  const achBadge = document.getElementById('homeAchBadge');
+  achBadge.textContent = achN; achBadge.style.display = achN ? 'flex' : 'none';
   document.getElementById('homeCustomCount').textContent = state.customWords.length+'語';
   renderMode();
   renderWeak('homeWeakList', 10);
@@ -723,6 +756,8 @@ function renderMenu(){
   document.getElementById('menuCustom').textContent = state.customWords.length+' 語';
   document.getElementById('menuTickets').textContent = state.tickets+' 枚';
   document.getElementById('menuCollection').textContent = collectionCount()+' / '+GACHA_ITEMS.length;
+  document.getElementById('menuStreak').textContent = state.game.streak.days+'日（最高'+state.game.streak.best+'日）';
+  document.getElementById('menuCombo').textContent = state.game.comboBest+'コンボ';
   document.querySelectorAll('#themeSeg button').forEach(b=>{
     const on = b.dataset.theme===state.theme;
     b.classList.toggle('active', on); b.setAttribute('aria-pressed', on);
@@ -733,7 +768,7 @@ function renderMenu(){
 function applyTheme(){
   const dark = state.theme==='dark' || (state.theme==='auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.getElementById('metaTheme').content = dark ? '#0a2025' : '#0f3d46';
+  document.getElementById('metaTheme').content = dark ? '#0f1917' : '#eef5f0';
 }
 function setTheme(t){
   state.theme = t; save(); applyTheme(); renderMenu();
@@ -744,7 +779,7 @@ function resetProgress(){
     const keep = { customWords:state.customWords, nextCustomId:state.nextCustomId, theme:state.theme,
       splitMode:state.splitMode, answerMode:state.answerMode,
       tickets:state.tickets, gacha:state.gacha, equippedDecos:state.equippedDecos, missions:state.missions,
-      loginBonus:state.loginBonus };
+      loginBonus:state.loginBonus, game:state.game };
     state = Object.assign(defaultState(), keep);
     session = null; invalidateCaches(); save(); showScreen('home'); toast('学習記録をリセットしました');
   }
@@ -763,7 +798,7 @@ function startSession(){
   const words = stageWords(s);
   const split = !!state.splitMode;
   const items = buildItems(words, split);
-  session = { kind:'stage', stage:s, round:1, queue: shuffle(items.slice()), review:[], total: items.length, answered:0, correct:0, split, card: state.answerMode==='card' };
+  session = { kind:'stage', stage:s, round:1, queue: shuffle(items.slice()), review:[], total: items.length, answered:0, correct:0, split, card: state.answerMode==='card', combo:0, maxCombo:0 };
   showScreen('study');
   nextQuestion();
 }
@@ -772,11 +807,12 @@ function startCustomSession(){
   const split = !!state.splitMode;
   const words = state.customWords.map(c=>({...c, idx:c.id, custom:true}));
   const items = buildItems(words, split);
-  session = { kind:'custom', stage:state.activeStage, round:1, queue: shuffle(items.slice()), review:[], total: items.length, answered:0, correct:0, split, card: state.answerMode==='card' };
+  session = { kind:'custom', stage:state.activeStage, round:1, queue: shuffle(items.slice()), review:[], total: items.length, answered:0, correct:0, split, card: state.answerMode==='card', combo:0, maxCombo:0 };
   showScreen('study');
   nextQuestion();
 }
 function studyStageLabel(){
+  if(session.kind==='boss') return 'ボスバトル｜'+bossName(session.stage);
   if(session.kind==='custom') return 'マイ単語-'+session.round+' ｜ '+state.customWords.length+'語'+(session.split?' ｜ 分割':'');
   if(session.weak) return '復習-'+session.round+' ｜ 間違えた問題'+(session.split?' ｜ 分割':'');
   return 'STAGE '+(session.stage+1)+'-'+session.round+(session.split?' ｜ 分割':'');
@@ -785,12 +821,19 @@ function nextQuestion(){
   document.getElementById('studyFeedback').textContent='';
   document.getElementById('studyNextBtn').style.display='none';
   if(!session) return showScreen('home');
+  if(session.kind==='boss' && (session.bossHp<=0 || session.playerHp<=0)){
+    finishBoss(session.bossHp<=0); return;
+  }
   if(session.queue.length===0){
+    if(session.kind==='boss'){ finishBoss(false); return; }
     if(session.review.length>0 && session.round<5){
       session.round++; session.queue = shuffle(session.review.slice()); session.review=[];
     } else { finishSession(); return; }
   }
   session.current = session.queue.shift();
+  session.answeredCurrent = false;
+  session.golden = session.kind!=='boss' && Math.random() < 0.04;
+  save();
   renderQuestion();
 }
 function renderQuestion(){
@@ -807,6 +850,9 @@ function renderQuestion(){
     (session.kind==='stage' ? AREA_NAMES[session.stage%AREA_NAMES.length] : '')
     + (session.round>1 ? (session.kind==='stage' ? ' ・ ' : '')+'復習ラウンド '+session.round : '');
   document.getElementById('studyWord').textContent = w.w;
+  document.getElementById('swipeCard').classList.toggle('golden', !!session.golden);
+  document.getElementById('studyGolden').style.display = session.golden ? 'inline-block' : 'none';
+  renderCombo(); renderBossBar(); renderChestChip(false);
   const isSense = w.k!==null;
   const badge = document.getElementById('studySense');
   badge.style.display = isSense ? 'inline-block' : 'none';
@@ -844,6 +890,7 @@ function renderQuestion(){
 }
 
 function markChoice(btn, ok){
+  if(!btn || !btn.querySelector) return;
   const m = btn.querySelector('.mark');
   if(m) m.innerHTML = `<svg class="ic"><use href="#${ok?'i-check':'i-x'}"/></svg>`;
 }
@@ -851,6 +898,7 @@ function answer(correct, btnEl){
   const w = session.current;
   // 「戻す」用に、回答する直前の状態を保存しておく
   session.snap = { state:JSON.stringify(state), queue:session.queue.slice(), review:session.review.slice(), round:session.round, cur:w, answered:session.answered, correct:session.correct };
+  session.answeredCurrent = true;
   document.querySelectorAll('#studyChoices .choice').forEach(b=>{ b.onclick=null; b.disabled=true; });
   const isSense = w.k!==null;
   const blank = ()=>({c:0,i:0,d:0,hist:'',mastered:false});
@@ -863,12 +911,12 @@ function answer(correct, btnEl){
     st.i++; st.hist=(st.hist+'X').slice(-5); kind='ng';
     btnEl.classList.add('wrong'); markChoice(btnEl, false);
     document.querySelectorAll('#studyChoices .choice').forEach(b=>{ if(b.dataset.full===w.choice){ b.classList.add('correct'); markChoice(b, true); } });
-    session.review.push(w);
+    if(session.kind!=='boss') session.review.push(w);
   } else {
     st.d++; st.hist=(st.hist+'D').slice(-5); kind='dk';
     btnEl.classList.add('wrong');
     document.querySelectorAll('#studyChoices .choice').forEach(b=>{ if(b.dataset.full===w.choice){ b.classList.add('correct'); markChoice(b, true); } });
-    session.review.push(w);
+    if(session.kind!=='boss') session.review.push(w);
   }
   let masteredNow=false, senseNow=false;
   if(isSense){
@@ -883,16 +931,56 @@ function answer(correct, btnEl){
     if(!st.mastered && st.hist.slice(-3)==='OOO'){ st.mastered=true; masteredNow=true; state.totalMastered++; gainExp+=30; }
     state.stats[w.idx]=st;
   }
+  const levelBefore = level();
+  if(kind==='ok') session.combo = (session.combo||0)+1;
+  else if((session.combo||0)>0 && state.game.items.shield>0){
+    state.game.items.shield--;
+    setTimeout(()=>toast('コンボシールドがコンボを守った！'), 150);
+  } else session.combo = 0;
+  session.maxCombo = Math.max(session.maxCombo||0, session.combo);
+  state.game.comboBest = Math.max(state.game.comboBest, session.combo);
+  const fever = session.combo >= 10;
+  if(kind==='ok' && fever){ gainExp *= 2; gainCoin *= 2; }
+  if(kind==='ok' && session.golden){ gainCoin *= 5; state.game.golden++; }
+  let comboBonus = 0;
+  if(kind==='ok' && session.combo>0 && session.combo%5===0) comboBonus = 10;
+  if(session.kind==='boss'){
+    if(kind==='ok') session.bossHp -= 8 + (session.combo>=5 ? 4 : 0) + (fever ? 8 : 0);
+    else {
+      session.playerHp--;
+      if(session.playerHp<=0 && state.game.items.revive>0){
+        state.game.items.revive--; session.playerHp = 2;
+        setTimeout(()=>toast('ボス復活の羽で復活した！'), 150);
+      }
+    }
+  }
+  gainExp = Math.round(gainExp * eventExpMult() * (boostActive() ? 2 : 1));
+  gainCoin = Math.round(gainCoin * eventCoinMult());
+  if(kind==='ok') addEventPoints(1);
   gainExp = boosted(gainExp, 'exp');
-  gainCoin = boosted(gainCoin, 'coin');
+  gainCoin = boosted(gainCoin, 'coin') + comboBonus;
   state.exp+=gainExp; state.coins+=gainCoin;
   state.todayCount++; state.totalStudied++; session.answered++;
+  state.game.history[dayKey()] = (state.game.history[dayKey()]||0) + 1;
   trackMission('studied');
   if(kind==='ok') trackMission('correct');
   if(session.kind==='weak' || session.kind==='custom') trackMission('review');
   if(w.custom) trackMission('custom');
   if(masteredNow) trackMission('mastered');
+  touchStreak(); checkDailyGoal();
+  const levelAfter = level();
+  if(levelAfter > levelBefore){
+    const reward = 50*levelAfter;
+    state.coins += reward;
+    if(levelAfter % 5 === 0) state.tickets += 1;
+    setTimeout(()=>{ toast('レベルアップ！ Lv.'+levelAfter+' ボーナス'+reward+'コイン'+(levelAfter%5===0?'＋チケット×1':'')); confetti(); }, 300);
+  }
   save();
+  renderCombo(); renderBossBar();
+  if(comboBonus) setTimeout(()=>toast(session.combo+'コンボ！ ボーナス'+comboBonus+'コイン'), 150);
+  if(kind==='ok' && session.golden) setTimeout(()=>toast('ラッキー単語！ コイン5倍'), 150);
+  if(kind==='ok') setTimeout(maybeDropChest, 700);
+  checkNewTitles();
   if(masteredNow){
     toast('「'+w.w+'」が定着しました！');
   } else if(senseNow){
@@ -919,7 +1007,9 @@ function finishSession(){
     if(cleared && state.unlockedStage===s && s<NUM_STAGES-1){ state.unlockedStage++; unlocked = true; }
   }
   trackMission('finish');
+  document.getElementById('resultTitle').textContent = 'おつかれさま！';
   lastSession = { kind:session.kind, total:session.total, answered:session.answered, correct:session.correct, unlocked };
+  pendingChests = Array.isArray(session.chests) ? session.chests : [];
   session = null; save();
   const acc = lastSession.answered ? Math.round(100*lastSession.correct/lastSession.answered) : 0;
   document.getElementById('resultStats').innerHTML =
@@ -930,11 +1020,17 @@ function finishSession(){
     ? '新しいエリアが解放されました！'
     : (weakItems(state.splitMode).length ? '間違えた問題は「間違えた問題だけ」から復習できます。' : '間違えた問題はありません。この調子！');
   document.getElementById('resultWeak').disabled = weakItems(state.splitMode).length===0;
+  renderResultChests();
   document.getElementById('resultModal').style.display = 'flex';
 }
 function closeResult(action){
+  if(pendingChests.length){
+    const rewards = applyChestRewards();
+    toast('宝箱の中身を受け取った：'+rewards.map(c=>c.label).join('、'));
+  }
   document.getElementById('resultModal').style.display = 'none';
   if(action==='retry' && lastSession){
+    if(lastSession.kind==='boss') return startBoss();
     if(lastSession.kind==='custom') return startCustomSession();
     if(lastSession.kind==='weak') return startWeakSession();
     return startSession();
@@ -1225,7 +1321,7 @@ function importBackup(input){
     session = null;
     // load() と同じ検証を通す
     localStorage.setItem('wordOdysseySave', JSON.stringify(state));
-    load(); invalidateCaches(); Object.keys(_senseCache).forEach(k=>delete _senseCache[k]);
+    load(); restoreSession(); invalidateCaches(); Object.keys(_senseCache).forEach(k=>delete _senseCache[k]);
     applyTheme(); showScreen('home');
     toast('バックアップから復元しました');
   }).catch(()=>toast('ファイルを読み込めませんでした'));
@@ -1418,6 +1514,7 @@ function renderGameSummary(){
 const GACHA_COST = 150;          // 1回（コイン）
 const GACHA_COST_10 = 1350;      // 10連（1回分お得）
 const GACHA_RATES = [ ['SSR',2], ['SR',10], ['R',28], ['N',60] ];
+const GACHA_RATES_LIMITED = [ ['SSR',0.5], ['SR',3], ['R',36.5], ['N',60] ];
 const GACHA_PITY = 50;           // この回数でSSR確定
 const DUP_COINS = { N:15, R:40, SR:120, SSR:400 };
 const GACHA_ITEMS = [
@@ -1445,7 +1542,28 @@ const GACHA_ITEMS = [
   { id:'sky-castle', name:'天空の城',       rarity:'SSR', type:'castle',    color:'#f2b04e' },
   { id:'galaxy',     name:'銀河の橋',       rarity:'SSR', type:'galaxy',    color:'#7c6bd9' },
   { id:'world-tree', name:'世界樹',         rarity:'SSR', type:'worldtree', color:'#2c8354' },
+  // 期間限定（イベント週ごとに1種だけ排出）
+  { id:'snow-crystal', name:'クリスマスツリー', rarity:'SR',  type:'tree',      color:'#2e9e6b', limited:0 },
+  { id:'fireworks',    name:'花火',         rarity:'SR',  type:'star',      color:'#ff6b9d', limited:1 },
+  { id:'pumpkin',      name:'かぼちゃランタン', rarity:'R', type:'lantern', color:'#f28c28', limited:2 },
+  { id:'comet',        name:'桜吹雪',       rarity:'SSR', type:'sakura',    color:'#f7a8c4', limited:3 },
+  // 季節ピックアップの新規お守り（各季節SSR・SR・Rの3種）
+  { id:'snowman',      name:'雪だるま',       rarity:'SSR', type:'crystal',   color:'#dff3ff', limited:'christmas' },
+  { id:'wreath',       name:'クリスマスリース', rarity:'R',  type:'flower',    color:'#2e9e6b', limited:'christmas' },
+  { id:'sakura-mochi', name:'桜餅',           rarity:'SR',  type:'flower',    color:'#f9c6d8', limited:'spring' },
+  { id:'hanami-dango', name:'花見団子',       rarity:'R',   type:'star',      color:'#f7a8c4', limited:'spring' },
+  { id:'wind-bell',    name:'風鈴',           rarity:'SSR', type:'lantern',   color:'#7fd4f2', limited:'summer' },
+  { id:'shaved-ice',   name:'かき氷',         rarity:'R',   type:'crystal',   color:'#ff8fab', limited:'summer' },
+  { id:'autumn-leaves',name:'紅葉',           rarity:'SSR', type:'tree',      color:'#e4573d', limited:'autumn' },
+  { id:'moon-dango',   name:'月見団子',       rarity:'SR',  type:'star',      color:'#f6e3b4', limited:'autumn' },
 ];
+const SEASONAL_PICKUPS = {
+  christmas:['snowman','snow-crystal','wreath'],
+  winter:['snowman','snow-crystal','wreath'],
+  spring:['comet','sakura-mochi','hanami-dango'],
+  summer:['wind-bell','fireworks','shaved-ice'],
+  autumn:['autumn-leaves','moon-dango','pumpkin'],
+};
 function gachaItem(id){ return GACHA_ITEMS.find(i=>i.id===id); }
 function ownedCount(id){ return (state.gacha.counts||{})[id] || 0; }
 function collectionCount(){ return GACHA_ITEMS.filter(i=>ownedCount(i.id)>0).length; }
@@ -1485,24 +1603,59 @@ function decoSVG(item, cls){
 }
 
 function rollRarity(forceSR){
-  const table = forceSR ? [['SSR',17],['SR',83]] : GACHA_RATES;
+  const table = forceSR ? [['SSR',17],['SR',83]]
+    : (typeof gachaBanner==='function' && gachaBanner()==='limited' ? GACHA_RATES_LIMITED : GACHA_RATES);
   let r = Math.random()*100;
   for(const [rarity, rate] of table){ if(r < rate) return rarity; r -= rate; }
   return table[table.length-1][0];
+}
+// 期間限定ピックアップ：限定お守り＋週替わりのSR/SSRが排出率アップ
+function seasonalGacha(){
+  const m = new Date().getMonth()+1;
+  if(m===12) return { key:'christmas', name:'クリスマスガチャ', limitedId:'snow-crystal' };
+  if(m<=2) return { key:'winter', name:'冬のお守りガチャ', limitedId:'snow-crystal' };
+  if(m<=5) return { key:'spring', name:'春のお守りガチャ', limitedId:'comet' };
+  if(m<=8) return { key:'summer', name:'夏祭りガチャ', limitedId:'fireworks' };
+  return { key:'autumn', name:'秋のお守りガチャ', limitedId:'pumpkin' };
+}
+function pickupItems(){
+  return SEASONAL_PICKUPS[seasonalGacha().key].map(id=>gachaItem(id));
+}
+function gachaBanner(){ return state.game.gachaBanner==='permanent' ? 'permanent' : 'limited'; }
+function setGachaBanner(b){ state.game.gachaBanner = b; save(); renderGacha(); }
+function availableItems(){
+  if(gachaBanner()==='permanent') return GACHA_ITEMS.filter(i=>i.limited===undefined);
+  // 期間限定は排出対象を絞る：季節ピックアップ3種＋週替わりのR1種・N4種の計8種
+  const ev = currentEvent();
+  const pick = (rarity, n) => {
+    const list = GACHA_ITEMS.filter(i=>i.rarity===rarity && i.limited===undefined);
+    const start = Math.abs(ev.weekNum) % list.length;
+    return Array.from({length:n}, (_,k)=>list[(start+k)%list.length]);
+  };
+  return [...pickupItems(), ...pick('R',1), ...pick('N',4)];
 }
 function pullOnce(forceSR){
   let rarity;
   if(state.gacha.pity + 1 >= GACHA_PITY) rarity = 'SSR';
   else rarity = rollRarity(forceSR);
-  const pool = GACHA_ITEMS.filter(i=>i.rarity===rarity);
-  const item = pool[Math.floor(Math.random()*pool.length)];
+  const pool = availableItems().filter(i=>i.rarity===rarity);
+  const pickup = gachaBanner()==='limited' ? pool.filter(i=>pickupItems().some(p=>p.id===i.id)) : [];
+  const item = (pickup.length && Math.random()<0.5)
+    ? pickup[Math.floor(Math.random()*pickup.length)]
+    : pool[Math.floor(Math.random()*pool.length)];
   const isNew = ownedCount(item.id)===0;
   state.gacha.counts[item.id] = ownedCount(item.id) + 1;
   state.gacha.totalPulls++;
   state.gacha.pity = rarity==='SSR' ? 0 : state.gacha.pity + 1;
-  let dupCoins = 0;
-  if(!isNew){ dupCoins = DUP_COINS[rarity]; state.coins += dupCoins; }
-  return { item, isNew, dupCoins };
+  const shiny = Math.random() < 0.005;
+  const shinyNew = shiny && !state.game.shiny[item.id];
+  if(shiny) state.game.shiny[item.id] = true;
+  let dupCoins = 0, dupMaterial = false;
+  if(!isNew){
+    if(charmLevel(item.id) >= CHARM_MAX_LEVEL){ dupCoins = DUP_COINS[rarity]; state.coins += dupCoins; }
+    else dupMaterial = true;
+  }
+  return { item, isNew, dupCoins, dupMaterial, shiny, shinyNew };
 }
 function gachaCost(count){
   const ticketsUsed = Math.min(state.tickets, count);
@@ -1529,30 +1682,96 @@ function doGacha(count){
   }
   save();
   renderGacha(); renderGameSummary();
+  checkNewTitles();
   showGachaResults(results, count);
 }
+let pendingGachaResults = null, gachaFxTimer = null;
 function showGachaResults(results, count){
-  const box = document.getElementById('gachaResultCards');
-  box.className = 'pullcards' + (count===1 ? ' single' : '');
-  box.innerHTML = results.map((r,i)=>`
-    <div class="pullcard rarity-${r.item.rarity.toLowerCase()}" style="animation-delay:${i*110}ms">
+  pendingGachaResults = { results, count };
+  const best = results.some(r=>r.item.rarity==='SSR') ? 'ssr'
+    : results.some(r=>r.item.rarity==='SR') ? 'sr'
+    : results.some(r=>r.item.rarity==='R') ? 'r' : 'n';
+  const fx = document.getElementById('screen-gachafx');
+  fx.className = 'screen gacha-fx fx-'+best+(count>1 ? ' fx-ten' : ' fx-single');
+  document.getElementById('gachaFxOrbs').innerHTML = count>1
+    ? Array.from({length:count}, (_,i)=>
+        `<span class="fx-orb-mini" style="--a:${i*360/count}deg; animation-delay:${i*70}ms"></span>`).join('')
+    : '';
+  document.getElementById('gachaFxText').textContent =
+    (count>1 ? count+'連ガチャ！ ' : '') +
+    (best==='ssr' ? 'なにかすごいものが…' : best==='sr' ? '光が強くなってきた…' : 'お守りが集まってくる…');
+  showScreen('gachafx', { noHistory:true });
+  clearTimeout(gachaFxTimer);
+  const base = count>1 ? 1900 : 1100;
+  gachaFxTimer = setTimeout(revealGachaResults, best==='ssr' ? base+700 : base);
+}
+function revealGachaResults(){
+  if(!pendingGachaResults) return;
+  clearTimeout(gachaFxTimer);
+  const { results, count } = pendingGachaResults;
+  pendingGachaResults = null;
+  if(count>1){ startGachaReveal(results, count); return; }
+  if(results.some(r=>r.item.rarity==='SSR' || r.item.rarity==='SR')) confetti();
+  showGachaResultCards(results, count);
+}
+let revealQueue = null;
+function pullCardHTML(r, i){
+  return `<div class="pullcard rarity-${r.item.rarity.toLowerCase()}${r.shiny?' shiny':''}" style="animation-delay:${(i||0)*110}ms">
       ${r.isNew ? '<span class="new-badge">NEW</span>' : ''}
+      ${r.shiny ? '<span class="shiny-badge">色違い！</span>' : ''}
       <span class="rarity-label">${r.item.rarity}</span>
       ${decoSVG(r.item)}
       <span class="pull-name">${esc(r.item.name)}</span>
       ${r.dupCoins ? `<span class="pull-dup">+${r.dupCoins}コイン</span>` : ''}
-    </div>`).join('');
-  const best = results.some(r=>r.item.rarity==='SSR') ? 'SSRが出た！'
-    : results.some(r=>r.item.rarity==='SR') ? 'SRが出た！' : 'ガチャ結果';
+      ${r.dupMaterial ? '<span class="pull-dup">育成素材+1</span>' : ''}
+    </div>`;
+}
+function startGachaReveal(results, count){
+  revealQueue = { results, count, index:0 };
+  showScreen('gachareveal', { noHistory:true });
+  renderGachaReveal();
+}
+function renderGachaReveal(){
+  const { results, count, index } = revealQueue;
+  const r = results[index];
+  document.getElementById('gachaRevealTitle').textContent = '開封中';
+  document.getElementById('screen-gachareveal').className =
+    'screen active reveal-' + r.item.rarity.toLowerCase() + (r.shiny ? ' reveal-shiny' : '');
+  document.getElementById('gachaRevealSub').textContent = (index+1)+' / '+count+'個目';
+  const box = document.getElementById('gachaRevealCard');
+  box.className = 'pullcards single reveal-single';
+  box.innerHTML = pullCardHTML(r, 0);
+  document.getElementById('gachaRevealDots').innerHTML =
+    results.map((x,i)=>'<span class="reveal-dot'+(i<index?' done':i===index?' now':'')+'"></span>').join('');
+  document.getElementById('gachaRevealNext').textContent =
+    index+1>=count ? '結果を見る' : '次へ';
+  if(r.item.rarity==='SSR' || r.item.rarity==='SR') confetti();
+}
+function nextGachaReveal(){
+  if(!revealQueue) return;
+  if(revealQueue.index+1 >= revealQueue.count){ skipGachaReveal(); return; }
+  revealQueue.index++;
+  renderGachaReveal();
+}
+function skipGachaReveal(){
+  if(!revealQueue) return;
+  const { results, count } = revealQueue;
+  revealQueue = null;
+  showGachaResultCards(results, count);
+}
+function showGachaResultCards(results, count){
+  const box = document.getElementById('gachaResultCards');
+  box.className = 'pullcards' + (count===1 ? ' single' : '');
+  box.innerHTML = results.map((r,i)=>pullCardHTML(r,i)).join('');
+  const best = 'ガチャ結果';
   document.getElementById('gachaResultTitle').textContent = best;
-  document.getElementById('gachaAgainBtn').onclick = ()=>{
-    document.getElementById('gachaModal').style.display = 'none';
-    doGacha(count);
-  };
-  document.getElementById('gachaModal').style.display = 'flex';
+  document.getElementById('gachaResultSub').textContent =
+    count===1 ? '1回引いた結果' : count+'連の結果';
+  document.getElementById('gachaAgainBtn').onclick = ()=>doGacha(count);
+  showScreen('gacharesult', { noHistory:true });
 }
 function closeGachaResult(){
-  document.getElementById('gachaModal').style.display = 'none';
+  showScreen('gacha');
 }
 function toggleEquip(id){
   if(ownedCount(id)===0) return;
@@ -1567,8 +1786,40 @@ function toggleEquip(id){
   toast(at>=0 ? '装備を外しました' : '装備しました');
 }
 function renderGacha(){
+  renderEquippedBar();
+  const banner = gachaBanner();
+  document.querySelectorAll('#gachaSeg button').forEach(b=>{
+    const on = b.dataset.banner===banner;
+    b.classList.toggle('active', on); b.setAttribute('aria-pressed', on);
+  });
+  document.getElementById('pickupBanner').style.display = banner==='limited' ? '' : 'none';
+  const season = seasonalGacha();
+  document.getElementById('gachaBannerTitle').textContent =
+    banner==='limited' ? season.name : '恒常お守りガチャ';
+  document.querySelector('.gacha-banner').className =
+    'gacha-banner ' + (banner==='limited' ? 'banner-'+season.key : 'banner-permanent');
+  document.getElementById('gachaRates').innerHTML =
+    (banner==='limited' ? GACHA_RATES_LIMITED : GACHA_RATES)
+      .map(([r,v])=>`<span class="rate ${r.toLowerCase()}">${r} ${v}%</span>`).join('');
+  document.getElementById('gachaBannerSub').textContent =
+    banner==='limited' ? '排出対象は8種だけ。限定お守りとピックアップが狙いやすい'
+                       : '通常のお守り全24種。天井は期間限定と共通';
+  const ev = currentEvent();
+  const fmt = d => (d.getMonth()+1)+'/'+d.getDate();
+  document.getElementById('pickupBanner').innerHTML =
+    '<div class="pickup-title">'+seasonalGacha().name+' ピックアップ</div>'
+    + '<div class="pickup-items">'
+    + pickupItems().map(i=>'<span class="pickup-item rarity-'+i.rarity.toLowerCase()+'">'
+        + decoSVG(i) + '<span>'+esc(i.name)+'</span><span class="rarity-label">'+i.rarity+'</span>'
+        + (i.limited!==undefined ? '<span class="limited-badge">限定</span>' : '') + '</span>').join('')
+    + '</div><div class="small">季節限定の新規お守り3種がピックアップ対象。この季節だけ手に入ります。</div>';
   const fxBox = document.getElementById('effectSummary');
-  if(fxBox) fxBox.textContent = effectSummaryText();
+  if(fxBox){
+    const t = effectTotals();
+    const chips = Object.keys(EFFECT_DEFS).filter(k=>t[k]>0)
+      .map(k=>`<span class="fx-chip">${EFFECT_DEFS[k].label} <b>+${t[k]}%</b></span>`).join('');
+    fxBox.innerHTML = chips || '<span class="small">効果なし（お守りをタップして装備）</span>';
+  }
   renderMilestones();
   document.getElementById('gachaBalance').innerHTML =
     `<span class="chip"><svg class="ic coin"><use href="#i-coin"/></svg>${state.coins}</span>
@@ -1582,6 +1833,11 @@ function renderGacha(){
     `<svg class="ic"><use href="#i-spark"/></svg>10連<span class="btn-sub">${costText(c10)}・SR以上確定</span>`;
   document.getElementById('gacha1Btn').disabled = state.coins < c1.coins;
   document.getElementById('gacha10Btn').disabled = state.coins < c10.coins;
+  const freeBtn = document.getElementById('freeGachaBtn');
+  freeBtn.disabled = !freeGachaAvailable();
+  freeBtn.innerHTML = freeGachaAvailable()
+    ? '<svg class="ic"><use href="#i-gift"/></svg>デイリー無料ガチャ（1回）'
+    : 'デイリー無料ガチャ（今日は引き済み）';
   document.getElementById('gachaPity').textContent =
     'あと'+(GACHA_PITY - state.gacha.pity)+'回でSSR確定（累計'+state.gacha.totalPulls+'回）';
   document.getElementById('collectionCount').textContent =
@@ -1591,14 +1847,17 @@ function renderGacha(){
   document.getElementById('collectionGrid').innerHTML = items.map(item=>{
     const n = ownedCount(item.id);
     const equipped = state.equippedDecos.includes(item.id);
-    return `<button class="collect-card rarity-${item.rarity.toLowerCase()}${n?'':' locked'}${equipped?' equipped':''}"
+    return `<button class="collect-card rarity-${item.rarity.toLowerCase()}${n?'':' locked'}${equipped?' equipped':''}${state.game.shiny[item.id]?' shiny':''}"
         onclick="openItemDetail('${item.id}')"
         aria-label="${esc(item.name)}${n?'（'+n+'個）':'（未所持）'}">
       <span class="rarity-label">${item.rarity}</span>
       ${n ? decoSVG(item) : '<span class="locked-mark">?</span>'}
       <span class="collect-name">${n ? esc(item.name) : '？？？'}</span>
       ${n>1 ? `<span class="collect-num">×${n}</span>` : ''}
+      ${n && charmLevel(item.id)>1 ? `<span class="collect-lv">Lv.${charmLevel(item.id)}</span>` : ''}
       ${equipped ? '<span class="equipped-badge">装備中</span>' : ''}
+      ${item.limited!==undefined ? '<span class="limited-badge collect-limited">限定</span>' : ''}
+      ${state.game.shiny[item.id] ? '<span class="shiny-badge collect-shiny">色違い</span>' : ''}
     </button>`;
   }).join('');
 }
@@ -1714,6 +1973,7 @@ const ITEM_FX = {
   'rainbow':'mission', 'crystal':'exp', 'airship':'gacha', 'gold-tree':'coin',
   'moon-gate':'login', 'dragon':'exp',
   'sky-castle':'mission', 'galaxy':'exp', 'world-tree':'login',
+  'snow-crystal':'exp', 'fireworks':'coin', 'pumpkin':'mission', 'comet':'login',
 };
 const ITEM_LORE = {
   'flag':'冒険のはじまりに立てる旗。風向きが分かるので、コインの集まりも良くなる。',
@@ -1740,13 +2000,17 @@ const ITEM_LORE = {
   'sky-castle':'雲の上に浮かぶ城。ミッションの報酬が豪華になる。',
   'galaxy':'銀河を渡る橋。宇宙規模の経験が得られる。',
   'world-tree':'世界の中心に立つ大樹。毎日のログインに大きな加護。',
+  'snow-crystal':'EXPアップ祭りの期間限定。溶けない雪の結晶で、頭が冴える。',
+  'fireworks':'コイン祭りの期間限定。夜空に咲く大輪の花火。',
+  'pumpkin':'宝箱祭りの期間限定。いたずら好きなランタン。',
+  'comet':'ボス祭りの期間限定。願いを乗せて流れる彗星。',
 };
 function itemEffect(item){ return ITEM_FX[item.id] || 'exp'; }
 function effectTotals(){
   const totals = { exp:0, coin:0, mission:0, login:0, gacha:0 };
   (state.equippedDecos||[]).forEach(id=>{
     const item = gachaItem(id);
-    if(item) totals[itemEffect(item)] += EFFECT_RATE[item.rarity];
+    if(item) totals[itemEffect(item)] += charmEffectPct(item) + (state.game.shiny[id] ? 2 : 0);
   });
   totals.gacha = Math.min(totals.gacha, 30);   // 割引は最大30%
   return totals;
@@ -1769,6 +2033,7 @@ const COLLECTION_MILESTONES = [
   { n:12, reward:{ tickets:2 } },
   { n:18, reward:{ coins:800, tickets:2 } },
   { n:24, reward:{ coins:2000, tickets:5 } },
+  { n:28, reward:{ coins:3000, tickets:5 } },
 ];
 function claimMilestone(n){
   const m = COLLECTION_MILESTONES.find(x=>x.n===n);
@@ -1810,11 +2075,14 @@ function openItemDetail(id){
     <h2>${n ? esc(item.name) : '？？？'}</h2>
     <div class="item-effect">
       <svg class="ic"><use href="#i-spark"/></svg>
-      ${EFFECT_DEFS[fx].label} +${EFFECT_RATE[item.rarity]}%
+      ${EFFECT_DEFS[fx].label} +${charmEffectPct(item)}%
       <span class="small">（${EFFECT_DEFS[fx].desc}）</span>
     </div>
     <p class="small item-lore">${n ? esc(ITEM_LORE[id]||'') : 'まだ手に入れていないお守り。ガチャで当てよう。'}</p>
-    <div class="small">所持：${n}個${n>1?'（ダブりはコインに変換済み）':''}</div>
+    <div class="small">所持：${n}個${n>1?'（ダブり'+(n-1)+'個は育成に使えます）':''}</div>
+    ${state.game.shiny[id] ? '<div class="item-level shiny-text">色違い個体！ 効果+2%のボーナス付き</div>' : ''}
+    ${n ? `<div class="item-level">育成レベル <b>Lv.${charmLevel(id)}</b> ${'★'.repeat(charmLevel(id))}${'☆'.repeat(CHARM_MAX_LEVEL-charmLevel(id))}
+      ${charmLevel(id)<CHARM_MAX_LEVEL ? `<span class="small">次のレベルで効果 +${charmEffectPct(item, charmLevel(id)+1)}%</span>` : '<span class="small">最大レベル！</span>'}</div>` : ''}
 `;
   const btn = document.getElementById('itemEquipBtn');
   btn.disabled = n===0;
@@ -1822,6 +2090,14 @@ function openItemDetail(id){
     ? '<svg class="ic"><use href="#i-x"/></svg>装備を外す'
     : '<svg class="ic"><use href="#i-check"/></svg>装備する（最大3つ）';
   btn.onclick = ()=>{ toggleEquip(id); openItemDetail(id); };
+  const growBtn = document.getElementById('itemGrowBtn');
+  const canGrow = n>1 && charmLevel(id)<CHARM_MAX_LEVEL;
+  growBtn.style.display = n ? '' : 'none';
+  growBtn.disabled = !canGrow;
+  growBtn.innerHTML = charmLevel(id)>=CHARM_MAX_LEVEL
+    ? '育成MAX'
+    : '<svg class="ic"><use href="#i-spark"/></svg>ダブり1個で育成（Lv.'+charmLevel(id)+' → Lv.'+(charmLevel(id)+1)+'）';
+  growBtn.onclick = ()=>growCharm(id);
   document.getElementById('itemModal').style.display = 'flex';
 }
 function closeItemDetail(){
@@ -1830,8 +2106,899 @@ function closeItemDetail(){
 
 
 
+
+// ---- セッションの保存・復元（閉じても続きから） ----
+function serializeSession(){
+  if(!session) return null;
+  return {
+    kind: session.kind, stage: session.stage, round: session.round,
+    queue: session.queue, review: session.review, current: session.current || null,
+    total: session.total, answered: session.answered, correct: session.correct,
+    split: !!session.split, weak: !!session.weak, card: !!session.card,
+    combo: session.combo||0, maxCombo: session.maxCombo||0,
+    bossHp: session.bossHp, playerHp: session.playerHp, golden: !!session.golden,
+    answeredCurrent: !!session.answeredCurrent, chests: session.chests || [],
+  };
+}
+function validSessionItem(it){
+  if(!it || typeof it.idx!=='number' || !it.w) return false;
+  if(it.idx >= CUSTOM_BASE) return state.customWords.some(c=>c.id===it.idx);
+  return it.idx >= 0 && it.idx < WORDS.length;
+}
+function restoreSession(){
+  session = null;
+  const s = state.savedSession;
+  if(!s || !Array.isArray(s.queue)) return;
+  const queue = s.queue.filter(validSessionItem);
+  const review = (s.review||[]).filter(validSessionItem);
+  let current = validSessionItem(s.current) ? s.current : null;
+  let round = s.round || 1;
+  // 回答済みの問題で閉じていたら、次の問題へ進める（二重カウント防止）
+  if(!current || s.answeredCurrent){
+    if(queue.length===0 && review.length>0 && round<5){
+      round++; queue.push(...review); review.length = 0;
+    }
+    current = queue.shift() || null;
+    if(!current){ state.savedSession = null; return; }
+  }
+  session = {
+    kind: s.kind || 'stage', stage: s.stage||0, round,
+    queue, review, current,
+    total: s.total || (queue.length + (s.answered||0) + 1),
+    answered: s.answered||0, correct: s.correct||0,
+    split: !!s.split, weak: !!s.weak, card: !!s.card,
+    combo: s.combo||0, maxCombo: s.maxCombo||0,
+    bossHp: s.bossHp, playerHp: s.playerHp, golden: !!s.golden,
+    answeredCurrent: false, snap: null, chests: Array.isArray(s.chests) ? s.chests : [],
+  };
+  save();
+}
+
+
+// ---- ゲーム性（コンボ / フィーバー / 宝箱 / ボス / 実績 / 連続日数） ----
+function ensureGame(){
+  if(!state.game || typeof state.game!=='object') state.game = {};
+  const g = state.game;
+  if(!g.streak || typeof g.streak!=='object') g.streak = { last:'', days:0, best:0, rewarded:[] };
+  if(!Array.isArray(g.streak.rewarded)) g.streak.rewarded = [];
+  if(!(g.comboBest>=0)) g.comboBest = 0;
+  if(!g.bossWins || typeof g.bossWins!=='object') g.bossWins = {};
+  if(!Array.isArray(g.achievementsClaimed)) g.achievementsClaimed = [];
+  if(!(g.chests>=0)) g.chests = 0;
+  if(!(g.golden>=0)) g.golden = 0;
+  if(!g.goalRewardDate) g.goalRewardDate = '';
+}
+function bossWinTotal(){
+  return Object.values(state.game.bossWins).reduce((a,b)=>a+(b||0),0);
+}
+const ACHIEVEMENTS = [
+  { id:'study100',   name:'はじめの一歩',     desc:'累計100語学習',        get:()=>state.totalStudied, goal:100,  coins:100 },
+  { id:'study500',   name:'冒険者',           desc:'累計500語学習',        get:()=>state.totalStudied, goal:500,  coins:300 },
+  { id:'study1000',  name:'単語ハンター',     desc:'累計1000語学習',       get:()=>state.totalStudied, goal:1000, coins:500, tickets:1 },
+  { id:'study3000',  name:'伝説の旅人',       desc:'累計3000語学習',       get:()=>state.totalStudied, goal:3000, coins:1000, tickets:2 },
+  { id:'master50',   name:'定着の芽',         desc:'50語定着',             get:()=>state.totalMastered, goal:50,   coins:200 },
+  { id:'master200',  name:'言葉の庭師',       desc:'200語定着',            get:()=>state.totalMastered, goal:200,  coins:500, tickets:1 },
+  { id:'master500',  name:'語彙の守護者',     desc:'500語定着',            get:()=>state.totalMastered, goal:500,  coins:1000, tickets:2 },
+  { id:'master1000', name:'千の言葉',         desc:'1000語定着',           get:()=>state.totalMastered, goal:1000, coins:2000, tickets:3 },
+  { id:'streak3',    name:'三日坊主卒業',     desc:'3日連続で学習',        get:()=>state.game.streak.best, goal:3,  coins:150 },
+  { id:'streak7',    name:'一週間の習慣',     desc:'7日連続で学習',        get:()=>state.game.streak.best, goal:7,  coins:400, tickets:1 },
+  { id:'streak14',   name:'二週間の旅',       desc:'14日連続で学習',       get:()=>state.game.streak.best, goal:14, coins:800, tickets:1 },
+  { id:'streak30',   name:'一ヶ月の冒険',     desc:'30日連続で学習',       get:()=>state.game.streak.best, goal:30, coins:1500, tickets:3 },
+  { id:'combo10',    name:'フィーバー！',     desc:'10コンボ達成',         get:()=>state.game.comboBest, goal:10, coins:200 },
+  { id:'combo20',    name:'止まらない',       desc:'20コンボ達成',         get:()=>state.game.comboBest, goal:20, coins:500, tickets:1 },
+  { id:'combo30',    name:'無双',             desc:'30コンボ達成',         get:()=>state.game.comboBest, goal:30, coins:1000, tickets:2 },
+  { id:'boss1',      name:'ボス討伐',         desc:'ボスに1回勝つ',        get:()=>bossWinTotal(), goal:1,  coins:300 },
+  { id:'boss5',      name:'ボスキラー',       desc:'ボスに5回勝つ',        get:()=>bossWinTotal(), goal:5,  coins:800, tickets:1 },
+  { id:'boss10',     name:'魔王の天敵',       desc:'ボスに10回勝つ',       get:()=>bossWinTotal(), goal:10, coins:1500, tickets:2 },
+  { id:'collect12',  name:'お守りコレクター', desc:'お守りを12種集める',   get:()=>collectionCount(), goal:12, coins:500 },
+  { id:'collect24',  name:'コレクターの頂',   desc:'お守りを24種集める',   get:()=>collectionCount(), goal:24, coins:2000, tickets:5 },
+  { id:'collect28',  name:'コンプリート',     desc:'お守りを全36種集める', get:()=>collectionCount(), goal:36, coins:3000, tickets:5 },
+  { id:'chest10',    name:'トレジャーハンター', desc:'宝箱を10個開ける',   get:()=>state.game.chests, goal:10, coins:500, tickets:1 },
+];
+function achievementState(a){
+  if(state.game.achievementsClaimed.includes(a.id)) return 'claimed';
+  return a.get() >= a.goal ? 'claimable' : 'locked';
+}
+function claimableAchievements(){
+  return ACHIEVEMENTS.filter(a=>achievementState(a)==='claimable').length;
+}
+function renderAchievements(){
+  const el = document.getElementById('achievementList');
+  if(!el) return;
+  el.innerHTML = ACHIEVEMENTS.map(a=>{
+    const st = achievementState(a);
+    const cur = Math.min(a.get(), a.goal);
+    const reward = a.coins+'コイン' + (a.tickets ? '＋チケット×'+a.tickets : '');
+    const btn = st==='claimable'
+      ? `<button class="btn ach-claim" onclick="claimAchievement('${a.id}')">受け取る</button>`
+      : st==='claimed' ? '<span class="ach-done">受取済み</span>' : `<span class="small">${cur} / ${a.goal}</span>`;
+    return `<div class="ach-row${st==='locked'?' locked':''}">
+      <span class="ach-ic"><svg class="ic"><use href="#i-trophy"/></svg></span>
+      <span class="ach-text"><b>${a.name}</b><span class="small">${a.desc}｜報酬 ${reward}</span>
+      <span class="ach-bar"><span style="width:${Math.round(100*cur/a.goal)}%"></span></span></span>
+      ${btn}
+    </div>`;
+  }).join('');
+  const badge = document.getElementById('achBadge');
+  if(badge){
+    const n = claimableAchievements();
+    badge.textContent = n; badge.style.display = n ? '' : 'none';
+  }
+}
+function claimAchievement(id){
+  const a = ACHIEVEMENTS.find(x=>x.id===id);
+  if(!a || achievementState(a)!=='claimable') return;
+  state.game.achievementsClaimed.push(id);
+  state.coins += a.coins;
+  if(a.tickets) state.tickets += a.tickets;
+  save(); renderAchievements(); confetti();
+  toast('実績「'+a.name+'」達成！ '+a.coins+'コイン'+(a.tickets?'＋チケット×'+a.tickets:''));
+}
+
+// 紙吹雪
+function confetti(){
+  if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const colors = ['#2e9e6b','#f2b134','#e4572e','#4a90d9','#9b5de5','#f15bb5'];
+  const wrap = document.createElement('div');
+  wrap.className = 'confetti-wrap'; wrap.setAttribute('aria-hidden','true');
+  for(let i=0;i<40;i++){
+    const p = document.createElement('span');
+    p.style.left = Math.random()*100+'%';
+    p.style.background = colors[i%colors.length];
+    p.style.animationDelay = (Math.random()*0.4)+'s';
+    p.style.transform = 'rotate('+(Math.random()*360)+'deg)';
+    wrap.appendChild(p);
+  }
+  document.body.appendChild(wrap);
+  setTimeout(()=>wrap.remove(), 2600);
+}
+
+// 連続学習日数とデイリーゴール
+function touchStreak(){
+  const g = state.game, today = dayKey();
+  if(g.streak.last === today) return;
+  const y = new Date(); y.setDate(y.getDate()-1);
+  if(g.streak.last === dayKey(y)){
+    g.streak.days = g.streak.days + 1;
+  } else if(g.streak.last && g.items && g.items.freeze>0){
+    // 空いた日数ぶんフリーズがあれば連続記録を守る
+    const last = new Date(g.streak.last.replace(/-/g,'/'));
+    const gap = Math.round((new Date(dayKey().replace(/-/g,'/')) - last)/86400000) - 1;
+    if(gap>0 && g.items.freeze>=gap){
+      g.items.freeze -= gap;
+      g.streak.days = g.streak.days + 1;
+      setTimeout(()=>toast('ストリークフリーズで連続記録を守った！'), 600);
+    } else g.streak.days = 1;
+  } else g.streak.days = 1;
+  g.streak.last = today;
+  g.streak.best = Math.max(g.streak.best, g.streak.days);
+  const milestones = { 3:100, 7:300, 14:600, 30:1200, 50:2000, 100:4000 };
+  const reward = milestones[g.streak.days];
+  if(reward && !g.streak.rewarded.includes(g.streak.days)){
+    g.streak.rewarded.push(g.streak.days);
+    state.coins += reward;
+    setTimeout(()=>{ toast(g.streak.days+'日連続学習！ ボーナス'+reward+'コイン'); confetti(); }, 600);
+  }
+}
+function checkDailyGoal(){
+  const g = state.game;
+  if(state.todayCount >= DAILY_GOAL && g.goalRewardDate !== dayKey()){
+    g.goalRewardDate = dayKey();
+    state.coins += 100;
+    setTimeout(()=>{ toast('今日の目標達成！ +100コイン'); confetti(); }, 900);
+  }
+}
+
+// 宝箱ドロップ（学習中は溜めておき、結果画面で開ける）
+let pendingChests = [];
+function maybeDropChest(){
+  if(!session) return;
+  if(state.game.chestGuaranteed) state.game.chestGuaranteed = false;
+  else if(Math.random() >= eventChestRate()) return;
+  const roll = Math.random();
+  const chest = roll < 0.2 ? { tickets:1, label:'ガチャチケット×1' }
+    : roll < 0.35 ? { exp:50, label:'50 EXP' }
+    : { coins: 30 + Math.floor(Math.random()*13)*10, label:'' };
+  if(chest.coins) chest.label = chest.coins+'コイン';
+  if(!Array.isArray(session.chests)) session.chests = [];
+  session.chests.push(chest);
+  renderChestChip(false);
+  flyChestToChip();
+  save();
+}
+function flyChestToChip(){
+  const chip = document.getElementById('chestChip');
+  const card = document.getElementById('swipeCard');
+  if(!chip || !card || !document.body.animate || matchMedia('(prefers-reduced-motion: reduce)').matches){
+    renderChestChip(true); return;
+  }
+  const from = card.getBoundingClientRect();
+  const to = chip.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'chest-fly';
+  el.innerHTML = '<svg viewBox="0 0 64 64"><path d="M8 30a24 14 0 0 1 48 0Z" fill="#a9713a"/><rect x="8" y="30" width="48" height="26" rx="4" fill="#8a5a2b"/><rect x="8" y="38" width="48" height="5" fill="#f2b134"/><rect x="28" y="34" width="8" height="12" rx="2" fill="#f2b134"/></svg>';
+  el.style.left = (from.left + from.width/2 - 22) + 'px';
+  el.style.top = (from.top + from.height/2 - 22) + 'px';
+  document.body.appendChild(el);
+  const dx = to.left + to.width/2 - (from.left + from.width/2);
+  const dy = to.top + to.height/2 - (from.top + from.height/2);
+  const anim = el.animate([
+    { transform:'translate(0,0) scale(.6) rotate(-6deg)', opacity:0 },
+    { transform:'translate(0,-26px) scale(1.05) rotate(3deg)', opacity:1, offset:.28 },
+    { transform:`translate(${dx*.75}px, ${dy+34}px) scale(.8) rotate(-3deg)`, opacity:1, offset:.72 },
+    { transform:`translate(${dx}px, ${dy}px) scale(.32) rotate(0deg)`, opacity:.9 },
+  ], { duration:780, easing:'cubic-bezier(.3,.7,.3,1)' });
+  anim.onfinish = ()=>{ el.remove(); renderChestChip(true); };
+}
+function renderChestChip(pop){
+  const chip = document.getElementById('chestChip');
+  if(!chip) return;
+  const n = session && Array.isArray(session.chests) ? session.chests.length : 0;
+  chip.style.display = n ? 'inline-flex' : 'none';
+  chip.textContent = '宝箱 ×'+n;
+  if(pop && n){
+    chip.classList.remove('pop'); void chip.offsetWidth; chip.classList.add('pop');
+  }
+}
+function renderResultChests(){
+  const box = document.getElementById('resultChests');
+  const visual = document.getElementById('resultChestVisual');
+  visual.classList.remove('opening','opened');
+  document.getElementById('resultChestRewards').innerHTML = '';
+  const btn = document.getElementById('resultChestBtn');
+  if(!pendingChests.length){ box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  document.getElementById('resultChestText').textContent =
+    '宝箱を'+pendingChests.length+'個見つけた！';
+  btn.style.display = '';
+  btn.disabled = false;
+  btn.textContent = '宝箱を開ける（×'+pendingChests.length+'）';
+}
+function applyChestRewards(){
+  const rewards = pendingChests;
+  pendingChests = [];
+  rewards.forEach(c=>{
+    if(c.coins) state.coins += c.coins;
+    if(c.tickets) state.tickets += c.tickets;
+    if(c.exp) state.exp += c.exp;
+    state.game.chests++;
+  });
+  save();
+  return rewards;
+}
+function openResultChests(){
+  if(!pendingChests.length) return;
+  const btn = document.getElementById('resultChestBtn');
+  const visual = document.getElementById('resultChestVisual');
+  btn.disabled = true;
+  btn.textContent = '開けている…';
+  visual.classList.add('opening');
+  setTimeout(()=>{
+    const rewards = applyChestRewards();
+    visual.classList.remove('opening');
+    visual.classList.add('opened');
+    confetti();
+    document.getElementById('resultChestText').textContent = '宝箱の中身';
+    document.getElementById('resultChestRewards').innerHTML =
+      rewards.map(c=>`<span class="chest-reward">${esc(c.label)}</span>`).join('');
+    btn.style.display = 'none';
+    renderGameSummary();
+  }, 950);
+}
+
+// ボスバトル
+function bossName(stage){
+  return AREA_NAMES[stage%AREA_NAMES.length]+'のボス';
+}
+function startBoss(){
+  const s = state.activeStage;
+  const split = !!state.splitMode;
+  const items = buildItems(stageWords(s), split);
+  session = { kind:'boss', stage:s, round:1, queue: shuffle(items.slice()).slice(0,20),
+    review:[], total:20, answered:0, correct:0, split, card: state.answerMode==='card',
+    combo:0, maxCombo:0, bossHp:100, playerHp:3 };
+  showScreen('study');
+  toast(bossName(s)+'が現れた！ 正解で攻撃、間違えると反撃される');
+  nextQuestion();
+}
+function renderBossBar(){
+  const bar = document.getElementById('bossBar');
+  if(!bar) return;
+  if(!session || session.kind!=='boss'){ bar.style.display = 'none'; return; }
+  bar.style.display = '';
+  document.getElementById('bossName').textContent = bossName(session.stage);
+  document.getElementById('bossHpFill').style.width = Math.max(0, session.bossHp)+'%';
+  document.getElementById('bossHpText').textContent = 'HP '+Math.max(0, session.bossHp)+' / 100';
+  document.getElementById('playerHearts').textContent =
+    '♥'.repeat(Math.max(0, session.playerHp)) + '♡'.repeat(Math.max(0, 3-session.playerHp));
+}
+function finishBoss(won){
+  const s = session.stage;
+  let rewardText = '';
+  if(won){
+    state.game.bossWins[s] = (state.game.bossWins[s]||0) + 1;
+    const bossReward = 300 * eventBossMult();
+    state.coins += bossReward; state.tickets += 1;
+    rewardText = '報酬：'+bossReward+'コイン＋ガチャチケット×1'+(eventBossMult()>1?'（ボス祭りで2倍！）':'');
+  } else {
+    state.coins += 30;
+    rewardText = '参加賞：30コイン。復習して再挑戦しよう';
+  }
+  trackMission('finish');
+  lastSession = { kind:'boss', total:session.total, answered:session.answered, correct:session.correct, unlocked:false };
+  pendingChests = Array.isArray(session.chests) ? session.chests : [];
+  session = null; save();
+  document.getElementById('resultTitle').textContent = won ? 'ボス討伐！' : '敗北…';
+  document.getElementById('resultStats').innerHTML =
+    `<div class="rs"><b>${lastSession.correct} / ${lastSession.answered}</b><span class="small">正解</span></div>
+     <div class="rs"><b>${state.game.bossWins[s]||0}回</b><span class="small">このボスの討伐数</span></div>
+     <div class="rs"><b>${bossWinTotal()}回</b><span class="small">累計討伐</span></div>`;
+  document.getElementById('resultNote').textContent = rewardText;
+  document.getElementById('resultWeak').disabled = weakItems(state.splitMode).length===0;
+  renderResultChests();
+  document.getElementById('resultModal').style.display = 'flex';
+  if(won) confetti();
+}
+
+// コンボ表示
+function renderCombo(){
+  const chip = document.getElementById('comboChip');
+  if(!chip) return;
+  const combo = session ? (session.combo||0) : 0;
+  if(combo < 2){ chip.style.display = 'none'; return; }
+  chip.style.display = '';
+  chip.classList.toggle('fever', combo >= 10);
+  chip.innerHTML = '<svg class="ic"><use href="#i-flame"/></svg>'+combo+'コンボ'+(combo>=10 ? ' フィーバー中！' : '');
+}
+
+
+// ---- ショップ ----
+const SHOP_ITEMS = [
+  { id:'shield', name:'コンボシールド', price:150, icon:'i-shield',
+    desc:'間違えても1回だけコンボが切れない（自動で使われます）' },
+  { id:'freeze', name:'ストリークフリーズ', price:300, icon:'i-snow',
+    desc:'1日休んでも連続学習記録が切れない（自動で使われます）' },
+  { id:'boost', name:'EXPブースト', price:200, icon:'i-flame',
+    desc:'30分間、獲得EXPが2倍になる' },
+  { id:'chest', name:'宝箱確定券', price:120, icon:'i-gift',
+    desc:'次の正解で必ず宝箱が出る' },
+  { id:'revive', name:'ボス復活の羽', price:200, icon:'i-spark',
+    desc:'ボスバトルで体力が0になっても1回復活する（自動）' },
+  { id:'ticket', name:'ガチャチケット', price:500, icon:'i-ticket',
+    desc:'お守りガチャを1回引けるチケットと交換' },
+];
+function ensureShop(){
+  const g = state.game;
+  if(!g.items || typeof g.items!=='object') g.items = {};
+  ['shield','freeze','revive'].forEach(id=>{ if(!(g.items[id]>=0)) g.items[id] = 0; });
+  if(!(g.boostUntil>=0)) g.boostUntil = 0;
+  if(typeof g.chestGuaranteed!=='boolean') g.chestGuaranteed = false;
+  if(!g.event || typeof g.event!=='object') g.event = { id:'', points:0, claimed:[] };
+  if(!g.charmLevels || typeof g.charmLevels!=='object') g.charmLevels = {};
+  if(!Array.isArray(g.event.claimed)) g.event.claimed = [];
+}
+function boostActive(){ return state.game.boostUntil > Date.now(); }
+function buyItem(id){
+  const item = SHOP_ITEMS.find(i=>i.id===id);
+  if(!item) return;
+  if(state.coins < item.price){ toast('コインが足りないよ'); return; }
+  state.coins -= item.price;
+  const g = state.game;
+  if(id==='ticket') state.tickets += 1;
+  else if(id==='boost') g.boostUntil = Math.max(Date.now(), g.boostUntil) + 30*60*1000;
+  else if(id==='chest') g.chestGuaranteed = true;
+  else g.items[id] = (g.items[id]||0) + 1;
+  save(); renderShop(); confetti();
+  toast(item.name+'を購入しました');
+}
+function shopItemStatus(item){
+  const g = state.game;
+  if(item.id==='ticket') return '所持 '+state.tickets+'枚';
+  if(item.id==='boost'){
+    if(!boostActive()) return '未使用';
+    const min = Math.ceil((g.boostUntil - Date.now())/60000);
+    return '発動中（あと'+min+'分）';
+  }
+  if(item.id==='chest') return g.chestGuaranteed ? 'セット済み' : '未使用';
+  return '所持 '+(g.items[item.id]||0)+'個';
+}
+function renderShop(){
+  const el = document.getElementById('shopList');
+  if(!el) return;
+  renderTitleDesigns();
+  document.getElementById('shopCoins').textContent = state.coins+'コイン';
+  el.innerHTML = SHOP_ITEMS.map(item=>`
+    <div class="ach-row">
+      <span class="ach-ic"><svg class="ic"><use href="#${item.icon}"/></svg></span>
+      <span class="ach-text"><b>${item.name}</b><span class="small">${item.desc}</span>
+      <span class="small shop-status">${shopItemStatus(item)}</span></span>
+      <button class="btn ach-claim" ${state.coins<item.price?'disabled':''} onclick="buyItem('${item.id}')">${item.price}コイン</button>
+    </div>`).join('');
+}
+
+// ---- 期間限定イベント（週替わり） ----
+const EVENTS = [
+  { key:'exp',   name:'EXPアップ祭り', desc:'期間中、獲得EXPが1.5倍！' },
+  { key:'coin',  name:'コイン祭り',     desc:'期間中、獲得コインが2倍！' },
+  { key:'chest', name:'宝箱祭り',       desc:'期間中、宝箱の出現率が3倍！' },
+  { key:'boss',  name:'ボス祭り',       desc:'期間中、ボス討伐報酬が2倍！' },
+];
+const EVENT_MILESTONES = [
+  { points:100,  coins:200 },
+  { points:300,  coins:500, tickets:1 },
+  { points:500,  coins:800, tickets:1 },
+  { points:1000, coins:1500, tickets:3 },
+];
+function eventWeekStart(d){
+  d = d || new Date();
+  const day = (d.getDay()+6) % 7;   // 月曜=0
+  const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate()-day);
+  return mon;
+}
+function currentEvent(){
+  const mon = eventWeekStart();
+  const weekNum = Math.floor(mon.getTime() / (7*24*3600*1000));
+  const index = ((weekNum % EVENTS.length) + EVENTS.length) % EVENTS.length;
+  const ev = EVENTS[index];
+  const end = new Date(mon); end.setDate(end.getDate()+6);
+  return { ...ev, index, weekNum, id: dayKey(mon), start: mon, end };
+}
+function ensureCurrentEvent(){
+  const ev = currentEvent();
+  if(state.game.event.id !== ev.id){
+    state.game.event = { id: ev.id, points:0, claimed:[] };
+  }
+  return ev;
+}
+function eventExpMult(){ return currentEvent().key==='exp' ? 1.5 : 1; }
+function eventCoinMult(){ return currentEvent().key==='coin' ? 2 : 1; }
+function eventChestRate(){ return currentEvent().key==='chest' ? 0.12 : 0.04; }
+function eventBossMult(){ return currentEvent().key==='boss' ? 2 : 1; }
+function addEventPoints(n){
+  ensureCurrentEvent();
+  state.game.event.points += n;
+}
+function claimEventMilestone(points){
+  ensureCurrentEvent();
+  const m = EVENT_MILESTONES.find(x=>x.points===points);
+  if(!m || state.game.event.points < points || state.game.event.claimed.includes(points)) return;
+  state.game.event.claimed.push(points);
+  state.coins += m.coins;
+  if(m.tickets) state.tickets += m.tickets;
+  save(); renderEvent(); confetti();
+  toast('イベント報酬 '+m.coins+'コイン'+(m.tickets?'＋チケット×'+m.tickets:''));
+}
+// ---- お守りの育成（ダブりを素材にレベルアップ） ----
+const CHARM_MAX_LEVEL = 5;
+function charmLevel(id){
+  const lv = (state.game.charmLevels||{})[id] || 1;
+  return Math.min(CHARM_MAX_LEVEL, Math.max(1, lv));
+}
+function charmEffectPct(item, level){
+  const lv = level || charmLevel(item.id);
+  return Math.round(EFFECT_RATE[item.rarity] * (1 + 0.25*(lv-1)));
+}
+function growCharm(id){
+  const item = gachaItem(id);
+  if(!item || ownedCount(id)<=1 || charmLevel(id)>=CHARM_MAX_LEVEL) return;
+  state.gacha.counts[id] = ownedCount(id) - 1;
+  state.game.charmLevels[id] = charmLevel(id) + 1;
+  save(); renderGacha(); openItemDetail(id); confetti();
+  toast(item.name+'が Lv.'+state.game.charmLevels[id]+' になった！ 効果 +'+charmEffectPct(item)+'%');
+}
+function renderEvent(){
+  const el = document.getElementById('eventBody');
+  if(!el) return;
+  const ev = ensureCurrentEvent();
+  const fmt = d => (d.getMonth()+1)+'/'+d.getDate();
+  const daysLeft = Math.max(0, Math.ceil((new Date(ev.end.getFullYear(),ev.end.getMonth(),ev.end.getDate()+1) - new Date())/86400000));
+  const pts = state.game.event.points;
+  const next = EVENT_MILESTONES.find(m=>pts < m.points);
+  el.innerHTML = `
+    <div class="event-hero">
+      <div class="small">${fmt(ev.start)} 〜 ${fmt(ev.end)}（あと${daysLeft}日）</div>
+      <h2>${ev.name}</h2>
+      <div>${ev.desc}</div>
+      <div class="event-points">イベントポイント <b>${pts}</b>${next ? '（次の報酬まであと'+(next.points-pts)+'）' : '（全報酬達成！）'}</div>
+      <div class="small">正解するたびに1ポイント貯まります</div>
+    </div>
+    ${EVENT_MILESTONES.map(m=>{
+      const claimed = state.game.event.claimed.includes(m.points);
+      const reached = pts >= m.points;
+      const reward = m.coins+'コイン'+(m.tickets?'＋チケット×'+m.tickets:'');
+      const btn = claimed ? '<span class="ach-done">受取済み</span>'
+        : reached ? `<button class="btn ach-claim" onclick="claimEventMilestone(${m.points})">受け取る</button>`
+        : `<span class="small">${pts} / ${m.points}</span>`;
+      return `<div class="ach-row${reached||claimed?'':' locked'}">
+        <span class="ach-ic"><svg class="ic"><use href="#i-star"/></svg></span>
+        <span class="ach-text"><b>${m.points}ポイント達成</b><span class="small">報酬 ${reward}</span>
+        <span class="ach-bar"><span style="width:${Math.min(100,Math.round(100*pts/m.points))}%"></span></span></span>
+        ${btn}
+      </div>`;
+    }).join('')}
+    <div class="card small">イベントは毎週月曜に切り替わります（EXPアップ祭り／コイン祭り／宝箱祭り／ボス祭りのローテーション）。ポイントは週ごとにリセットされるので、報酬の受け取り忘れに注意。</div>`;
+  const badge = document.getElementById('homeEventBadge');
+  if(badge){
+    const n = EVENT_MILESTONES.filter(m=>pts>=m.points && !state.game.event.claimed.includes(m.points)).length;
+    badge.textContent = n; badge.style.display = n ? 'flex' : 'none';
+  }
+}
+
+
+// ---- デイリー無料ガチャ / 月間ログイン / 学習カレンダー / 称号 / エリア図鑑 ----
+function ensureExtras(){
+  const g = state.game;
+  if(!g.freeGachaDate) g.freeGachaDate = '';
+  if(!g.monthlyLogin || typeof g.monthlyLogin!=='object')
+    g.monthlyLogin = { lastClaim:'', day:0 };
+  if(!(g.monthlyLogin.day>=0)) g.monthlyLogin.day = 0;
+  if(!g.history || typeof g.history!=='object') g.history = {};
+  if(!g.shiny || typeof g.shiny!=='object') g.shiny = {};
+  if(!g.title) g.title = '';
+}
+function freeGachaAvailable(){ return state.game.freeGachaDate !== dayKey(); }
+function doFreeGacha(){
+  if(!freeGachaAvailable()){ toast('今日の無料ガチャは引き済み。明日また引けるよ'); return; }
+  state.game.freeGachaDate = dayKey();
+  const results = [pullOnce(false)];
+  save(); renderGacha(); renderGameSummary();
+  showGachaResults(results, 1);
+}
+
+// 月間ログインボーナス（30日サイクル）
+const MONTHLY_LOGIN = Array.from({length:30}, (_,i)=>{
+  const d = i+1;
+  if(d===30) return { coins:1500, tickets:5 };
+  if(d%10===0) return { coins:500, tickets:2 };
+  if(d%5===0) return { tickets:1 };
+  if(d%7===0) return { coins:300 };
+  return { coins: 50 + d*5 };
+});
+function monthlyLoginPending(){ return state.game.monthlyLogin.lastClaim !== dayKey(); }
+function claimMonthlyLogin(){
+  if(!monthlyLoginPending()) return;
+  const ml = state.game.monthlyLogin;
+  if(ml.day >= 30) ml.day = 0;
+  const reward = MONTHLY_LOGIN[ml.day];
+  ml.day++; ml.lastClaim = dayKey();
+  state.coins += reward.coins || 0;
+  state.tickets += reward.tickets || 0;
+  save(); renderMonthlyLogin(); renderMissions(); renderGameSummary(); confetti();
+  toast('月間ログイン'+ml.day+'日目！ '+(reward.coins?reward.coins+'コイン':'')+(reward.tickets?' チケット×'+reward.tickets:''));
+}
+function renderMonthlyLogin(){
+  const el = document.getElementById('monthlyLoginCard');
+  if(!el) return;
+  const ml = state.game.monthlyLogin;
+  const pending = monthlyLoginPending();
+  const todayIdx = pending ? ml.day % 30 : ml.day - 1;
+  el.innerHTML = '<div class="monthly-grid">' + MONTHLY_LOGIN.map((r,i)=>{
+    const done = i < ml.day || (i===todayIdx && !pending);
+    const isToday = i===todayIdx && pending;
+    const label = r.tickets && r.coins ? r.coins+'＋🎫'+r.tickets
+      : r.tickets ? '🎫×'+r.tickets : r.coins;
+    return `<div class="monthly-cell${done?' done':''}${isToday?' today':''}">
+      <span class="monthly-day">${i+1}日</span><span class="monthly-reward">${done?'✓':label}</span></div>`;
+  }).join('') + '</div>';
+  const btn = document.getElementById('monthlyLoginBtn');
+  btn.disabled = !pending;
+  btn.textContent = pending ? '今日の分を受け取る（'+((ml.day%30)+1)+'日目）' : '今日の分は受け取り済み';
+  document.getElementById('monthlyLoginInfo').textContent = ml.day+' / 30日';
+}
+
+// 学習カレンダー（ヒートマップ）
+function renderCalendar(){
+  const el = document.getElementById('calendarBody');
+  if(!el) return;
+  const hist = state.game.history;
+  const totalDays = Object.keys(hist).filter(k=>hist[k]>0).length;
+  const now = new Date();
+  const monthPrefix = now.getFullYear()+'-'+(now.getMonth()+1)+'-';
+  const monthCount = Object.keys(hist)
+    .filter(k=>k.startsWith(monthPrefix)).reduce((a,k)=>a+hist[k],0);
+  // 直近17週（日曜始まりにそろえる）
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const start = new Date(end); start.setDate(start.getDate() - 118 - end.getDay());
+  let cells = '';
+  for(let d = new Date(start); d <= end; d.setDate(d.getDate()+1)){
+    const key = dayKey(d);
+    const n = hist[key] || 0;
+    const lv = n===0 ? 0 : n<20 ? 1 : n<50 ? 2 : n<100 ? 3 : 4;
+    cells += `<span class="heat lv${lv}" title="${key}：${n}語"></span>`;
+  }
+  el.innerHTML = `
+    <div class="statgrid">
+      <div class="statcell"><span class="small">学習した日</span><b>${totalDays}日</b></div>
+      <div class="statcell"><span class="small">今月の学習</span><b>${monthCount}語</b></div>
+      <div class="statcell"><span class="small">連続学習</span><b>${state.game.streak.days}日</b></div>
+      <div class="statcell"><span class="small">最高連続</span><b>${state.game.streak.best}日</b></div>
+    </div>
+    <div class="card">
+      <div class="row"><h3>直近の学習</h3><span class="small">濃いほど多い</span></div>
+      <div class="heatmap">${cells}</div>
+      <div class="heat-legend"><span>少</span>
+        <span class="heat lv0"></span><span class="heat lv1"></span><span class="heat lv2"></span><span class="heat lv3"></span><span class="heat lv4"></span>
+      <span>多</span></div>
+    </div>`;
+}
+
+// 称号コレクション（ランク付き）
+const TITLE_TIERS = {
+  bronze:  { label:'銅',   color:'#b87333' },
+  silver:  { label:'銀',   color:'#8d9aa5' },
+  gold:    { label:'金',   color:'#d9a514' },
+  rainbow: { label:'虹',   color:'#c14b9e' },
+};
+const TITLES = [
+  { id:'beginner',   tier:'bronze',  name:'駆け出しの冒険者', desc:'はじめから使える', get:()=>1, goal:1 },
+  { id:'first100',   tier:'bronze',  name:'百語の旅人',       desc:'累計100語学習', get:()=>state.totalStudied, goal:100 },
+  { id:'master100',  tier:'bronze',  name:'言葉集め',         desc:'100語定着', get:()=>state.totalMastered, goal:100 },
+  { id:'streak3',    tier:'bronze',  name:'三日坊主卒業',     desc:'3日連続学習', get:()=>state.game.streak.best, goal:3 },
+  { id:'combo10',    tier:'bronze',  name:'連撃の芽生え',     desc:'10コンボ達成', get:()=>state.game.comboBest, goal:10 },
+  { id:'boss1',      tier:'bronze',  name:'初討伐',           desc:'ボスを1回討伐', get:()=>bossWinTotal(), goal:1 },
+  { id:'chest10',    tier:'bronze',  name:'宝探しの卵',       desc:'宝箱を10個開ける', get:()=>state.game.chests, goal:10 },
+  { id:'lv10',       tier:'silver',  name:'一人前の旅人',     desc:'レベル10到達', get:()=>level(), goal:10 },
+  { id:'master500',  tier:'silver',  name:'語彙マスター',     desc:'500語定着', get:()=>state.totalMastered, goal:500 },
+  { id:'streak7',    tier:'silver',  name:'継続の鬼',         desc:'7日連続学習', get:()=>state.game.streak.best, goal:7 },
+  { id:'combo20',    tier:'silver',  name:'コンボ職人',       desc:'20コンボ達成', get:()=>state.game.comboBest, goal:20 },
+  { id:'boss5',      tier:'silver',  name:'ボスハンター',     desc:'ボスを5回討伐', get:()=>bossWinTotal(), goal:5 },
+  { id:'collect14',  tier:'silver',  name:'お守りコレクター', desc:'お守りを14種集める', get:()=>collectionCount(), goal:14 },
+  { id:'custom50',   tier:'silver',  name:'マイ単語職人',     desc:'マイ単語を50語登録', get:()=>state.customWords.length, goal:50 },
+  { id:'study3000',  tier:'silver',  name:'千里の道',         desc:'累計3000語学習', get:()=>state.totalStudied, goal:3000 },
+  { id:'lv25',       tier:'gold',    name:'ベテラン冒険者',   desc:'レベル25到達', get:()=>level(), goal:25 },
+  { id:'master1000', tier:'gold',    name:'千語の賢者',       desc:'1000語定着', get:()=>state.totalMastered, goal:1000 },
+  { id:'streak30',   tier:'gold',    name:'鉄の意志',         desc:'30日連続学習', get:()=>state.game.streak.best, goal:30 },
+  { id:'combo40',    tier:'gold',    name:'無双の連撃',       desc:'40コンボ達成', get:()=>state.game.comboBest, goal:40 },
+  { id:'boss20',     tier:'gold',    name:'魔王殺し',         desc:'ボスを20回討伐', get:()=>bossWinTotal(), goal:20 },
+  { id:'collect28',  tier:'gold',    name:'完全コレクター',   desc:'お守りを全36種集める', get:()=>collectionCount(), goal:36 },
+  { id:'shiny1',     tier:'gold',    name:'色違いハンター',   desc:'色違いのお守りを手に入れる', get:()=>Object.keys(state.game.shiny).length, goal:1 },
+  { id:'chest50',    tier:'gold',    name:'トレジャーハンター', desc:'宝箱を50個開ける', get:()=>state.game.chests, goal:50 },
+  { id:'lv50',       tier:'rainbow', name:'伝説の冒険者',     desc:'レベル50到達', get:()=>level(), goal:50 },
+  { id:'master2000', tier:'rainbow', name:'歩く辞書',         desc:'2000語定着', get:()=>state.totalMastered, goal:2000 },
+  { id:'streak100',  tier:'rainbow', name:'不滅の炎',         desc:'100日連続学習', get:()=>state.game.streak.best, goal:100 },
+  { id:'combo100',   tier:'rainbow', name:'百連撃の覇者',     desc:'100コンボ達成', get:()=>state.game.comboBest, goal:100 },
+  { id:'study10000', tier:'rainbow', name:'万語の旅路',       desc:'累計10000語学習', get:()=>state.totalStudied, goal:10000 },
+];
+// 称号エンブレム（称号ごとに絵柄とランク色が変わるSVG）
+const TITLE_ICONS = {
+  beginner:'i-flag', first100:'i-book', master100:'i-gem', streak3:'i-flame',
+  combo10:'i-spark', boss1:'i-sword', chest10:'i-gift',
+  lv10:'i-compass', master500:'i-gem', streak7:'i-flame', combo20:'i-spark',
+  boss5:'i-sword', collect14:'i-star', custom50:'i-pencil', study3000:'i-map',
+  lv25:'i-compass', master1000:'i-book', streak30:'i-flame', combo40:'i-spark',
+  boss20:'i-shield', collect28:'i-trophy', shiny1:'i-star', chest50:'i-gift',
+  lv50:'i-trophy', master2000:'i-book', streak100:'i-flame', combo100:'i-spark',
+  study10000:'i-map',
+};
+const TIER_RANK = { bronze:1, silver:2, gold:3, rainbow:4 };
+const TIER_GRADIENT = {
+  bronze:  ['#e0a878','#b87333'],
+  silver:  ['#d7e1e8','#8d9aa5'],
+  gold:    ['#ffe29a','#d9a514'],
+  rainbow: ['#f7a8d8','#9b5de5'],
+};
+function titleEmblem(t, uid){
+  const [c1,c2] = TIER_GRADIENT[t.tier];
+  const gid = 'tg-'+t.id+'-'+(uid||'x');
+  const stars = Array.from({length:TIER_RANK[t.tier]}, (_,i)=>{
+    const x = 32 + (i-(TIER_RANK[t.tier]-1)/2)*11;
+    return `<path d="M${x} 52.5l1.7 3.4 3.8.6-2.7 2.7.6 3.8-3.4-1.8-3.4 1.8.6-3.8-2.7-2.7 3.8-.6Z" fill="#fff" opacity=".95"/>`;
+  }).join('');
+  return `<svg class="title-emblem" viewBox="0 0 64 64" aria-hidden="true">
+    <defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/>
+    </linearGradient></defs>
+    <path d="M32 3 54 10v20c0 15-9.5 25.5-22 31C19.5 55.5 10 45 10 30V10Z" fill="url(#${gid})"/>
+    <path d="M32 8.5 49 14v16c0 12-7.2 20.8-17 25.6C22.2 50.8 15 42 15 30V14Z" fill="rgba(255,255,255,.22)"/>
+    <g transform="translate(19,13) scale(1.08)" color="#fff" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <use href="#${TITLE_ICONS[t.id]||'i-flag'}" width="24" height="24"/>
+    </g>
+    ${stars}
+  </svg>`;
+}
+function renderEquippedBar(){
+  const bar = document.getElementById('equippedBar');
+  if(!bar) return;
+  const slots = [0,1,2].map(i=>{
+    const id = (state.equippedDecos||[])[i];
+    const item = id ? gachaItem(id) : null;
+    if(!item) return '<span class="eq-slot empty"><span class="eq-empty">空き</span></span>';
+    const lv = charmLevel(item.id);
+    const pct = charmEffectPct(item) + (state.game.shiny[item.id] ? 2 : 0);
+    return `<button class="eq-slot rarity-${item.rarity.toLowerCase()}${state.game.shiny[item.id]?' shiny':''}" onclick="openItemDetail('${item.id}')" aria-label="${esc(item.name)}の詳細">
+      ${decoSVG(item,'eq-svg')}
+      <span class="eq-text"><b>${esc(item.name)}${lv>1?' Lv.'+lv:''}</b>
+      <span>${{exp:'EXP',coin:'コイン',mission:'ミッション',login:'ログイン',gacha:'ガチャ割引'}[itemEffect(item)]} +${pct}%</span></span></button>`;
+  }).join('');
+  bar.innerHTML = slots;
+}
+function renderHomeTitle(){
+  const plate = document.getElementById('homeTitlePlate');
+  if(!plate) return;
+  const t = currentTitle();
+  ensureTitleDesign();
+  plate.className = 'home-title-plate tier-'+t.tier+' design-'+state.game.titleDesign;
+  plate.innerHTML = titleEmblem(t,'home') +
+    `<span class="home-title-text"><span class="home-title-label">称号・${TITLE_TIERS[t.tier].label}</span>` +
+    `<b class="title-name tier-${t.tier}">${esc(t.name)}</b></span>` +
+    '<svg class="ic home-title-chev"><use href="#i-chev-r"/></svg>';
+}
+
+// 称号デザイン（ショップで購入してホームの称号プレートに適用）
+const TITLE_DESIGNS = [
+  { id:'standard', name:'スタンダード', price:0,    desc:'ランク色のシンプルなプレート' },
+  { id:'sakura',   name:'桜色',         price:800,  desc:'淡い桜色のグラデーション' },
+  { id:'ocean',    name:'深海',         price:800,  desc:'深い青と水色のグラデーション' },
+  { id:'starry',   name:'星空',         price:1500, desc:'夜空に星が光るプレート' },
+  { id:'gold',     name:'黄金',         price:2500, desc:'金色に輝く豪華なプレート' },
+  { id:'dark',     name:'闇夜',         price:2500, desc:'黒と紫のダークなプレート' },
+  { id:'rainbow',  name:'虹彩',         price:5000, desc:'虹色に輝く最上級プレート' },
+];
+function ensureTitleDesign(){
+  const g = state.game;
+  if(!Array.isArray(g.titleDesigns)) g.titleDesigns = ['standard'];
+  if(!g.titleDesigns.includes('standard')) g.titleDesigns.push('standard');
+  if(!g.titleDesign || !g.titleDesigns.includes(g.titleDesign)) g.titleDesign = 'standard';
+}
+function buyTitleDesign(id){
+  ensureTitleDesign();
+  const d = TITLE_DESIGNS.find(x=>x.id===id);
+  if(!d) return;
+  if(state.game.titleDesigns.includes(id)){
+    state.game.titleDesign = id;
+    save(); renderTitleDesigns(); renderHomeTitle();
+    toast('称号デザインを「'+d.name+'」にしました');
+    return;
+  }
+  if(state.coins < d.price){
+    toast('コインが足りません（あと'+(d.price-state.coins)+'コイン）');
+    return;
+  }
+  state.coins -= d.price;
+  state.game.titleDesigns.push(id);
+  state.game.titleDesign = id;
+  save(); renderShop(); renderTitleDesigns(); renderHomeTitle(); confetti();
+  toast('称号デザイン「'+d.name+'」を購入して装備しました');
+}
+function titlePlatePreview(d){
+  const t = currentTitle();
+  return `<span class="home-title-plate design-${d.id} tier-${t.tier} design-preview">
+    ${titleEmblem(t,'shop-'+d.id)}
+    <span class="home-title-text"><span class="home-title-label">称号・${TITLE_TIERS[t.tier].label}</span>
+    <b class="title-name tier-${t.tier}">${esc(t.name)}</b></span></span>`;
+}
+function renderTitleDesigns(){
+  const el = document.getElementById('titleDesignList');
+  if(!el) return;
+  ensureTitleDesign();
+  el.innerHTML = TITLE_DESIGNS.map(d=>{
+    const owned = state.game.titleDesigns.includes(d.id);
+    const equipped = state.game.titleDesign === d.id;
+    return `<div class="design-row">
+      <span class="design-main">${titlePlatePreview(d)}
+        <span class="small">${d.desc}</span></span>
+      ${equipped ? '<span class="ach-done">使用中</span>'
+        : owned ? `<button class="btn ach-claim" onclick="buyTitleDesign('${d.id}')">使う</button>`
+        : `<button class="btn ach-claim" onclick="buyTitleDesign('${d.id}')">${d.price}コイン</button>`}
+    </div>`;
+  }).join('');
+}
+function titleUnlocked(t){ return t.get() >= t.goal; }
+function currentTitle(){
+  return TITLES.find(t=>t.id===state.game.title && titleUnlocked(t)) || TITLES[0];
+}
+function equipTitle(id){
+  const t = TITLES.find(x=>x.id===id);
+  if(!t || !titleUnlocked(t)) return;
+  state.game.title = id;
+  save(); renderTitles();
+  toast('称号を「'+t.name+'」にしました');
+}
+function checkNewTitles(){
+  if(!Array.isArray(state.game.titlesSeen)){
+    state.game.titlesSeen = TITLES.filter(titleUnlocked).map(t=>t.id);
+    return;
+  }
+  const fresh = TITLES.filter(t=>titleUnlocked(t) && !state.game.titlesSeen.includes(t.id));
+  if(!fresh.length) return;
+  fresh.forEach(t=>state.game.titlesSeen.push(t.id));
+  save();
+  setTimeout(()=>{
+    toast('称号解放！「'+fresh[0].name+'」'+(fresh.length>1 ? ' ほか'+(fresh.length-1)+'件' : ''));
+    if(fresh.some(t=>t.tier==='gold' || t.tier==='rainbow')) confetti();
+  }, 600);
+}
+function renderTitles(){
+  const el = document.getElementById('titleList');
+  if(!el) return;
+  const unlockedCount = TITLES.filter(titleUnlocked).length;
+  const head = `<div class="card title-head">
+    <div class="row"><h3>解放した称号</h3><span class="small">${unlockedCount} / ${TITLES.length}</span></div>
+    <div class="bar"><span style="width:${Math.round(100*unlockedCount/TITLES.length)}%"></span></div>
+    <div class="small">現在の称号：<b class="title-name tier-${currentTitle().tier}">${esc(currentTitle().name)}</b></div>
+  </div>`;
+  el.innerHTML = head + TITLES.map(t=>{
+    const unlocked = titleUnlocked(t);
+    const equipped = currentTitle().id === t.id;
+    const pct = Math.min(100, Math.round(100*t.get()/t.goal));
+    return `<div class="title-card tier-${t.tier}${unlocked?'':' locked'}${equipped?' equipped':''}">
+      <span class="title-medal">${titleEmblem(t,'list')}</span>
+      <span class="title-body">
+        <span class="title-line"><b class="title-name tier-${t.tier}">${unlocked ? esc(t.name) : '？？？'}</b>
+        <span class="title-tier">${TITLE_TIERS[t.tier].label}</span></span>
+        <span class="small">${t.desc}</span>
+        <span class="title-progress"><span style="width:${pct}%"></span></span>
+      </span>
+      ${equipped ? '<span class="ach-done">使用中</span>'
+        : unlocked ? `<button class="btn ach-claim" onclick="equipTitle('${t.id}')">使う</button>`
+        : `<span class="small title-count">${Math.min(t.get(),t.goal)} / ${t.goal}</span>`}
+    </div>`;
+  }).join('');
+}
+
+// エリアごとの単語図鑑
+let dexStage = 0;
+function openAreaDex(stage){
+  dexStage = stage;
+  showScreen('areadex');
+}
+function renderAreaDex(){
+  const el = document.getElementById('areaDexBody');
+  if(!el) return;
+  const chips = Array.from({length:NUM_STAGES}, (_,i)=>{
+    const cnt = stageMasteredCount(i), total = stageWords(i).length;
+    return `<button class="dex-chip${i===dexStage?' on':''}" onclick="dexStage=${i}; renderAreaDex()">${i+1}. ${esc(AREA_NAMES[i%AREA_NAMES.length])} ${cnt}/${total}</button>`;
+  }).join('');
+  const words = stageWords(dexStage);
+  const rows = words.map(w=>{
+    const st = state.stats[w.idx];
+    const status = st && st.mastered ? '<span class="dex-status done">定着</span>'
+      : st && (st.c||st.i||st.d) ? '<span class="dex-status learning">学習中</span>'
+      : '<span class="dex-status">未学習</span>';
+    return `<div class="dex-row"><span class="dex-word">${esc(w.w)}</span>
+      <span class="dex-mean">${formatMeaning(w.full)}</span>${status}</div>`;
+  }).join('');
+  el.innerHTML = `<div class="dex-chips">${chips}</div>
+    <div class="card"><div class="row"><h3>${esc(AREA_NAMES[dexStage%AREA_NAMES.length])}</h3>
+    <span class="small">${stageMasteredCount(dexStage)} / ${words.length}語 定着</span></div>
+    <button class="btn secondary" onclick="selectStage(${dexStage})">このエリアを学習する</button></div>
+    <div class="card dex-list">${rows}</div>`;
+}
+
+// 端末の戻るボタン対応
+let currentScreen = 'home';
+function closeAllModals(){
+  let closed = false;
+  document.querySelectorAll('.modal-backdrop').forEach(m=>{
+    if(m.style.display !== 'none'){
+      m.style.display = 'none'; closed = true;
+    }
+  });
+  return closed;
+}
+window.addEventListener('popstate', e=>{
+  if(currentScreen==='gachafx'){
+    revealGachaResults();
+    history.pushState({ screen:'gacha' }, '');
+    return;
+  }
+  if(currentScreen==='gacharesult'){
+    showScreen('gacha', { noHistory:true });
+    history.pushState({ screen:'gacha' }, '');
+    return;
+  }
+  if(closeAllModals()){
+    history.pushState({ screen: currentScreen }, '');
+    return;
+  }
+  const name = (e.state && e.state.screen) || 'home';
+  showScreen(name === 'study' && !session ? 'home' : name, { fromHistory:true });
+});
+
 document.addEventListener('DOMContentLoaded', ()=>{
   load();
+  try{ history.replaceState({ screen:'home' }, ''); }catch(e){}
+  restoreSession();
   applyTheme();
   initSwipe();
   showScreen('home');
@@ -1845,7 +3012,6 @@ document.addEventListener('DOMContentLoaded', ()=>{
       if(document.getElementById('wordModal').style.display!=='none') closeWordModal();
       else if(document.getElementById('itemModal').style.display!=='none') closeItemDetail();
       else if(document.getElementById('loginModal').style.display!=='none') closeLoginBonus();
-      else if(document.getElementById('gachaModal').style.display!=='none') closeGachaResult();
       else if(document.getElementById('resultModal').style.display!=='none') closeResult('home');
     }
   });

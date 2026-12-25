@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Word Odyssey - 英単語と、あなたの冒険を。</title>
 <meta name="description" content="英単語を覚えるほど世界が育つ、冒険型の単語学習アプリ。自分で単語を追加して学習できます。">
-<meta name="theme-color" id="metaTheme" content="#0f3d46">
+<meta name="theme-color" id="metaTheme" content="#eef5f0">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon_192.png">
 <link rel="apple-touch-icon" href="icons/icon_180.png">
@@ -56,6 +56,12 @@
     <symbol id="i-gift" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10"/><path d="M12 10v10M4 14h16"/><path d="M12 10c-4 0-5.5-1.6-5.5-3.2C6.5 5 8 4 9.3 4.6 11 5.3 12 8 12 10Zm0 0c4 0 5.5-1.6 5.5-3.2C17.5 5 16 4 14.7 4.6 13 5.3 12 8 12 10Z"/></symbol>
     <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2.5 2.5 0 0 0 0 5v1a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1a2.5 2.5 0 0 0 0-5Z"/><path d="M13.5 6v2M13.5 11v2M13.5 16v2"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.3 4.9 5.2.7-3.8 3.7.9 5.2-4.6-2.5-4.6 2.5.9-5.2L4.5 9.6l5.2-.7Z"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 3.5c.8 3-1.2 4.6-2.6 6.2C8 11.3 7 12.7 7 14.8a5 5 0 0 0 10 0c0-1.6-.7-2.9-1.6-4.2-.5 1-1.2 1.7-2.1 2.1.3-2.9-.2-6.4-1.3-9.2Z"/></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M7 5H4.5a2.5 2.5 0 0 0 2.6 4.9M17 5h2.5a2.5 2.5 0 0 1-2.6 4.9M12 14v3M8.5 20.5h7M10 17h4l.6 3.5H9.4Z"/></symbol>
+    <symbol id="i-sword" viewBox="0 0 24 24"><path d="m5 19 9.5-9.5M14 4l6 6-8.5 1.5L10 10Z"/><path d="m4 15 5 5M3.5 20.5 8 16"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6v6c0 4.5 3 7.4 7 8.5 4-1.1 7-4 7-8.5V6Z"/><path d="m9 12 2 2 4-4.5"/></symbol>
+    <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5"/></symbol>
+    <symbol id="i-cart" viewBox="0 0 24 24"><path d="M3.5 5h2.5l2.2 11h10.3l2-8H7"/><circle cx="9.5" cy="20" r="1.4"/><circle cx="17.5" cy="20" r="1.4"/></symbol>
     <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5Z"/></symbol>
   </defs>
 </svg>
@@ -75,7 +81,9 @@
         <span class="chip"><svg class="ic coin"><use href="#i-coin"/></svg><span id="homeCoin">0</span></span>
       </div>
     </div>
-    <div class="small expline" id="homeExpLine"></div>
+    <div class="home-title-row">
+      <button class="home-title-plate" id="homeTitlePlate" onclick="showScreen('titles')" aria-label="称号画面へ"></button>
+    </div>
 
     <button class="worldcard hero-link" id="homeWorld" onclick="showScreen('world')" aria-label="世界画面へ（エリアを選ぶ）"></button>
 
@@ -86,50 +94,74 @@
       <svg class="ic banner-chev"><use href="#i-chev-r"/></svg>
     </button>
 
+    <div class="card today-card">
+      <div class="row today-row"><span class="today-label">今日の学習</span>
+        <span class="today-streak"><svg class="ic flame-ic"><use href="#i-flame"/></svg><span id="homeStreak">今日学習すると連続記録スタート</span></span>
+        <span class="small" id="homeToday">0 / 100語</span></div>
+      <div class="bar" role="progressbar" aria-label="今日の学習の進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="homeTodayWrap"><span id="homeTodayBar" style="width:0%"></span></div>
+    </div>
+
+
     <button class="btn primary-cta" id="homeCta" onclick="onHomeCta()"><svg class="ic"><use href="#i-play"/></svg>学習をはじめる</button>
+
+    <div class="card mode-card">
+      <div class="mode-row"><span class="mode-label">出題</span>
+        <div class="seg" id="modeSeg" role="group" aria-label="出題モード">
+          <button data-mode="normal" aria-pressed="true" onclick="setMode(false)">通常</button>
+          <button data-mode="split" aria-pressed="false" onclick="setMode(true)">意味を分割</button>
+        </div>
+      </div>
+      <div class="mode-row"><span class="mode-label">回答</span>
+        <div class="seg" id="answerSeg" role="group" aria-label="回答方式">
+          <button data-ans="choice" aria-pressed="true" onclick="setAnswerMode('choice')">4択</button>
+          <button data-ans="card" aria-pressed="false" onclick="setAnswerMode('card')">カード（スワイプ）</button>
+        </div>
+      </div>
+    </div>
+
 
     <div class="quickgrid">
       <button class="quickcard" id="weakBtn" onclick="startWeakSession()">
-        <span class="qic coral"><svg class="ic"><use href="#i-retry"/></svg></span>
-        <span class="qtext"><b>間違えた問題だけ</b><span class="small" id="weakCount">0問</span></span>
+        <span class="qic blue"><svg class="ic"><use href="#i-retry"/></svg></span>
+        <span class="qtext"><b>間違えた問題</b><span class="small" id="weakCount">0問</span></span>
       </button>
       <button class="quickcard" onclick="showScreen('mywords')">
         <span class="qic blue"><svg class="ic"><use href="#i-layers"/></svg></span>
         <span class="qtext"><b>マイ単語</b><span class="small" id="homeCustomCount">0語</span></span>
         <span class="qplus" aria-hidden="true"><svg class="ic"><use href="#i-plus"/></svg></span>
       </button>
-    </div>
-
-    <div class="quickgrid">
       <button class="quickcard" onclick="showScreen('missions')">
-        <span class="qic green"><svg class="ic"><use href="#i-target"/></svg></span>
+        <span class="qic gold"><svg class="ic"><use href="#i-target"/></svg></span>
         <span class="qtext"><b>ミッション</b><span class="small" id="homeMissionCount">今日 0 / 7 達成</span></span>
         <span class="notify-badge" id="missionBadge" style="display:none;">0</span>
       </button>
       <button class="quickcard" onclick="showScreen('gacha')">
         <span class="qic gold"><svg class="ic"><use href="#i-gift"/></svg></span>
         <span class="qtext"><b>お守りガチャ</b><span class="small" id="homeGachaCount">チケット 0枚</span></span>
+        <span class="notify-badge" id="homeFreeBadge" style="display:none;">無料</span>
       </button>
-    </div>
-
-    <div class="card">
-      <div class="row"><h3>今日の学習</h3><span class="small" id="homeToday">0 / 100語</span></div>
-      <div class="bar" role="progressbar" aria-label="今日の学習の進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="homeTodayWrap"><span id="homeTodayBar" style="width:0%"></span></div>
-    </div>
-
-    <div class="card">
-      <h3>出題モード</h3>
-      <div class="seg" id="modeSeg" role="group" aria-label="出題モード">
-        <button data-mode="normal" aria-pressed="true" onclick="setMode(false)">通常</button>
-        <button data-mode="split" aria-pressed="false" onclick="setMode(true)">意味を分割</button>
-      </div>
-      <div class="small modedesc" id="homeModeDesc"></div>
-      <h3 class="mt">回答方式</h3>
-      <div class="seg" id="answerSeg" role="group" aria-label="回答方式">
-        <button data-ans="choice" aria-pressed="true" onclick="setAnswerMode('choice')">4択</button>
-        <button data-ans="card" aria-pressed="false" onclick="setAnswerMode('card')">カード（スワイプ）</button>
-      </div>
-      <div class="small modedesc" id="answerDesc"></div>
+      <button class="quickcard" onclick="showScreen('charms')">
+        <span class="qic gold"><svg class="ic"><use href="#i-spark"/></svg></span>
+        <span class="qtext"><b>お守り</b><span class="small">装備・コレクション</span></span>
+      </button>
+      <button class="quickcard boss-card" onclick="startBoss()">
+        <span class="qic coral"><svg class="ic"><use href="#i-sword"/></svg></span>
+        <span class="qtext"><b>ボスバトル</b><span class="small" id="homeBossSub">ボスに挑戦</span></span>
+      </button>
+      <button class="quickcard" onclick="showScreen('achievements')">
+        <span class="qic gold"><svg class="ic"><use href="#i-trophy"/></svg></span>
+        <span class="qtext"><b>実績</b></span>
+        <span class="notify-badge" id="homeAchBadge" style="display:none;">0</span>
+      </button>
+      <button class="quickcard" onclick="showScreen('shop')">
+        <span class="qic blue"><svg class="ic"><use href="#i-cart"/></svg></span>
+        <span class="qtext"><b>ショップ</b></span>
+      </button>
+      <button class="quickcard" onclick="showScreen('event')">
+        <span class="qic coral"><svg class="ic"><use href="#i-star"/></svg></span>
+        <span class="qtext"><b>イベント</b><span class="small" id="homeEventSub">開催中</span></span>
+        <span class="notify-badge" id="homeEventBadge" style="display:none;">0</span>
+      </button>
     </div>
 
     <div class="card">
@@ -148,14 +180,21 @@
         <span class="chip"><svg class="ic gem"><use href="#i-gem"/></svg><span id="studyDiamond">0/0</span></span>
       </div>
     </div>
-    <div class="qmeta"><span id="qCount"></span><span id="qRound"></span></div>
+    <div class="qmeta">
+      <div class="qmeta-row"><span id="qCount"></span><span id="qRound"></span></div>
+      <div class="qmeta-chips"><span class="combo-chip" id="comboChip" style="display:none;"></span><span class="chest-chip" id="chestChip" style="display:none;"></span></div>
+    </div>
+    <div class="boss-bar" id="bossBar" style="display:none;">
+      <div class="boss-head"><b id="bossName">ボス</b><span class="small" id="bossHpText">HP 100 / 100</span><span class="hearts" id="playerHearts" aria-label="残り体力">♥♥♥</span></div>
+      <div class="boss-hp"><span id="bossHpFill" style="width:100%"></span></div>
+    </div>
     <div class="qbar" role="progressbar" aria-label="このセッションの進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="qbarWrap"><span id="qbarInner" style="width:0%"></span></div>
 
     <div class="card wordcard" id="swipeCard">
       <div class="small prompt" id="studyPrompt">この単語の意味として最も近いものを選んでください</div>
       <div class="cardcenter">
         <div class="word-big"><span id="studyWord">word</span></div>
-        <div><span class="sensebadge" id="studySense" style="display:none;"></span><span class="custombadge" id="studyCustom" style="display:none;">マイ単語</span></div>
+        <div><span class="sensebadge" id="studySense" style="display:none;"></span><span class="custombadge" id="studyCustom" style="display:none;">マイ単語</span><span class="goldenbadge" id="studyGolden" style="display:none;">ラッキー単語・コイン5倍</span></div>
       </div>
       <div class="cardmean" id="cardMean" style="display:none;"></div>
       <div class="cardnote" id="cardNoteText" style="display:none;"></div>
@@ -181,6 +220,7 @@
     <div class="worldcard" id="worldBig"></div>
     <div class="statgrid world-stats" id="worldStats"></div>
     <div class="card small">単語を覚えるほど、景色に木や家が増えていきます。エリアはそれぞれ違う景色で、マップの島か下の一覧を選ぶと、その範囲の学習が始まります。</div>
+    <button class="btn secondary" onclick="openAreaDex(state.activeStage)"><svg class="ic"><use href="#i-book"/></svg>エリアごとの単語図鑑を見る</button>
     <h2>冒険マップ</h2>
     <div class="world-map" id="worldMap"></div>
     <h2>エリア一覧</h2>
@@ -248,6 +288,11 @@
       <div id="missionLoginCard"></div>
       <button class="btn login-claim" id="missionLoginBtn" onclick="claimLoginBonus()">受け取る</button>
     </div>
+    <div class="card login-card">
+      <div class="row"><h3>月間ログインボーナス</h3><span class="small" id="monthlyLoginInfo">0 / 30日</span></div>
+      <div id="monthlyLoginCard"></div>
+      <button class="btn login-claim" id="monthlyLoginBtn" onclick="claimMonthlyLogin()">受け取る</button>
+    </div>
     <h2>今日のミッション</h2>
     <div id="dailyMissionList"></div>
     <h2 class="mt">今週のミッション</h2>
@@ -264,20 +309,18 @@
       <div class="curr" id="gachaBalance"></div>
     </div>
     <div class="gacha-banner">
-      <div class="gb-title">お守りガチャ</div>
-      <div class="gb-sub">当たったお守りは装備できて、効果が付きます</div>
-      <div class="gb-rates"><span class="rate ssr">SSR 2%</span><span class="rate sr">SR 10%</span><span class="rate r">R 28%</span><span class="rate n">N 60%</span></div>
+      <div class="gb-title" id="gachaBannerTitle">お守りガチャ</div>
+      <div class="gb-sub" id="gachaBannerSub">当たったお守りは装備できて、効果が付きます</div>
+      <div class="gb-rates" id="gachaRates"><span class="rate ssr">SSR 2%</span><span class="rate sr">SR 10%</span><span class="rate r">R 28%</span><span class="rate n">N 60%</span></div>
     </div>
-    <div class="card effect-card">
-      <div class="row"><h3>装備中の効果</h3><span class="small">最大3つまで装備</span></div>
-      <div class="effect-summary" id="effectSummary">なし</div>
-      <div class="small">お守りは3つまで装備でき、EXPやコイン、報酬が増えたりガチャが安くなったりします。</div>
+    <div class="seg gacha-seg" id="gachaSeg" role="group" aria-label="ガチャの種類">
+      <button data-banner="limited" aria-pressed="true" onclick="setGachaBanner('limited')">期間限定</button>
+      <button data-banner="permanent" aria-pressed="false" onclick="setGachaBanner('permanent')">恒常</button>
     </div>
-    <div class="row mt"><h2 style="margin:0;">コレクション</h2><span class="small" id="collectionCount"></span></div>
-    <div class="small modedesc">お守りをタップすると詳細と装備ができます。集めた種類数で報酬ももらえます。</div>
-    <div class="milestone-row" id="milestoneRow"></div>
-    <div class="collection-grid" id="collectionGrid"></div>
+    <div class="card pickup-card" id="pickupBanner"></div>
+    <button class="btn secondary charms-link" onclick="showScreen('charms')">お守りの装備・コレクションを見る</button>
     <div class="sticky-actions gacha-actions">
+    <button class="btn free-gacha-btn" id="freeGachaBtn" onclick="doFreeGacha()"></button>
     <div class="btnrow gacha-btns">
       <button class="btn secondary" id="gacha1Btn" onclick="doGacha(1)"></button>
       <button class="btn" id="gacha10Btn" onclick="doGacha(10)"></button>
@@ -286,7 +329,121 @@
     </div>
   </section>
 
+  <section class="screen" id="screen-charms" aria-label="お守り">
+    <div class="screenhead">
+      <button class="iconbtn" onclick="showScreen('gacha')" aria-label="ガチャへ戻る"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+      <h1><svg class="ic h-ic"><use href="#i-spark"/></svg>お守り</h1>
+    </div>
+    <div class="card effect-card">
+      <div class="row"><h3>装備中の効果</h3><span class="small">最大3つまで装備</span></div>
+      <div class="equipped-bar in-card" id="equippedBar" aria-label="装備中のお守り"></div>
+      <div class="effect-summary" id="effectSummary">なし</div>
+      <div class="small effect-note">ダブりは育成素材。タップで育成（最大Lv.5で効果2倍）</div>
+      <button class="btn secondary small-btn effect-change" onclick="document.getElementById('collectionGrid').scrollIntoView({behavior:'smooth',block:'start'})">コレクションで装備を変更する</button>
+    </div>
+    <div class="row mt"><h2 style="margin:0;">コレクション</h2><span class="small" id="collectionCount"></span></div>
+    <div class="small modedesc">タップで詳細・装備。種類数で報酬あり</div>
+    <div class="milestone-row" id="milestoneRow"></div>
+    <div class="collection-grid" id="collectionGrid"></div>
+  </section>
+
   <!-- MENU -->
+  <section class="screen" id="screen-achievements" aria-label="実績">
+    <div class="subhead">
+      <button class="iconbtn" onclick="showScreen('home')" aria-label="ホームへ戻る"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+      <h1><svg class="ic h-ic"><use href="#i-trophy"/></svg>実績</h1>
+      <span class="notify-badge static" id="achBadge" style="display:none;">0</span>
+    </div>
+    <div class="small modedesc">達成した実績は「受け取る」で報酬がもらえます。</div>
+    <div id="achievementList"></div>
+  </section>
+
+  <section class="screen" id="screen-shop" aria-label="ショップ">
+    <div class="subhead">
+      <button class="iconbtn" onclick="showScreen('home')" aria-label="ホームへ戻る"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+      <h1><svg class="ic h-ic"><use href="#i-cart"/></svg>ショップ</h1>
+      <span class="chip"><svg class="ic coin"><use href="#i-coin"/></svg><span id="shopCoins">0コイン</span></span>
+    </div>
+    <div class="small modedesc">コインで便利アイテムが買えます。シールドやフリーズは必要なときに自動で使われます。</div>
+    <div id="shopList"></div>
+    <h2>称号デザイン</h2>
+    <div class="small modedesc">買うとホームの称号プレートの見た目が変わります。</div>
+    <div id="titleDesignList"></div>
+  </section>
+
+  <section class="screen" id="screen-event" aria-label="期間限定イベント">
+    <div class="subhead">
+      <button class="iconbtn" onclick="showScreen('home')" aria-label="ホームへ戻る"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+      <h1><svg class="ic h-ic"><use href="#i-star"/></svg>イベント</h1>
+    </div>
+    <div id="eventBody"></div>
+  </section>
+
+  <section class="screen gacha-fx" id="screen-gachafx" aria-label="ガチャ演出" onclick="revealGachaResults()" role="button">
+    <div class="gacha-fx-inner">
+      <div class="gacha-rays" aria-hidden="true"></div>
+      <div class="gacha-orb" aria-hidden="true"><svg class="ic"><use href="#i-spark"/></svg></div>
+      <div class="gacha-fx-orbs" id="gachaFxOrbs" aria-hidden="true"></div>
+      <div class="gacha-fx-text" id="gachaFxText">お守りが集まってくる…</div>
+      <div class="small gacha-fx-skip">タップでスキップ</div>
+    </div>
+  </section>
+
+  <section class="screen" id="screen-gachareveal" aria-label="ガチャ開封">
+    <div class="gacha-result-head">
+      <h1 id="gachaRevealTitle">開封中</h1>
+      <div class="small" id="gachaRevealSub"></div>
+    </div>
+    <div id="gachaRevealCard"></div>
+    <div class="reveal-dots" id="gachaRevealDots"></div>
+    <div class="sticky-actions">
+      <div class="btnrow">
+        <button class="btn secondary" onclick="skipGachaReveal()">すべて見る</button>
+        <button class="btn" id="gachaRevealNext" onclick="nextGachaReveal()">次へ</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="screen-gacharesult" aria-label="ガチャ結果">
+    <div class="gacha-result-head">
+      <h1 id="gachaResultTitle">ガチャ結果</h1>
+      <div class="small" id="gachaResultSub"></div>
+    </div>
+    <div id="gachaResultCards"></div>
+    <div class="sticky-actions">
+      <div class="btnrow">
+        <button class="btn secondary" onclick="closeGachaResult()">ガチャ画面へ戻る</button>
+        <button class="btn" id="gachaAgainBtn">もう一度引く</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="screen-calendar" aria-label="学習カレンダー">
+    <div class="subhead">
+      <button class="iconbtn" onclick="showScreen('menu')" aria-label="メニューへ戻る"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+      <h1><svg class="ic h-ic"><use href="#i-target"/></svg>学習カレンダー</h1>
+    </div>
+    <div id="calendarBody"></div>
+  </section>
+
+  <section class="screen" id="screen-titles" aria-label="称号">
+    <div class="subhead">
+      <button class="iconbtn" onclick="showScreen('menu')" aria-label="メニューへ戻る"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+      <h1><svg class="ic h-ic"><use href="#i-flag"/></svg>称号</h1>
+    </div>
+    <div class="small modedesc">条件を満たすと称号が解放されます。「使う」でホームの称号を変更できます。プレートのデザインはショップで買えます。</div>
+    <button class="btn secondary small-btn" onclick="showScreen('shop')">ショップで称号デザインを見る</button>
+    <div id="titleList"></div>
+  </section>
+
+  <section class="screen" id="screen-areadex" aria-label="単語図鑑">
+    <div class="subhead">
+      <button class="iconbtn" onclick="showScreen('world')" aria-label="世界へ戻る"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+      <h1><svg class="ic h-ic"><use href="#i-book"/></svg>単語図鑑</h1>
+    </div>
+    <div id="areaDexBody"></div>
+  </section>
+
   <section class="screen" id="screen-menu" aria-label="メニュー">
     <h1><svg class="ic h-ic"><use href="#i-menu"/></svg>メニュー</h1>
     <div class="statgrid">
@@ -296,6 +453,31 @@
       <div class="statcell"><span class="small">マイ単語</span><b id="menuCustom">0 語</b></div>
       <div class="statcell"><span class="small">ガチャチケット</span><b id="menuTickets">0 枚</b></div>
       <div class="statcell"><span class="small">お守りコレクション</span><b id="menuCollection">0 / 0</b></div>
+      <div class="statcell"><span class="small">連続学習</span><b id="menuStreak">0日</b></div>
+      <div class="statcell"><span class="small">最高コンボ</span><b id="menuCombo">0コンボ</b></div>
+    </div>
+
+    <div class="card menu-group">
+      <h3>冒険</h3>
+      <button class="menu-row" onclick="showScreen('world')"><span class="menu-ic green"><svg class="ic"><use href="#i-map"/></svg></span><span class="menu-text"><b>世界</b><span class="small">エリアを選んで学習</span></span><svg class="ic menu-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="menu-row" onclick="showScreen('titles')"><span class="menu-ic gold"><svg class="ic"><use href="#i-flag"/></svg></span><span class="menu-text"><b>称号</b><span class="small">称号の変更・コレクション</span></span><svg class="ic menu-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="menu-row" onclick="showScreen('achievements')"><span class="menu-ic gold"><svg class="ic"><use href="#i-trophy"/></svg></span><span class="menu-text"><b>実績</b><span class="small">達成して報酬を受け取る</span></span><svg class="ic menu-chev"><use href="#i-chev-r"/></svg></button>
+    </div>
+
+    <div class="card menu-group">
+      <h3>ゲーム</h3>
+      <button class="menu-row" onclick="showScreen('gacha')"><span class="menu-ic coral"><svg class="ic"><use href="#i-gift"/></svg></span><span class="menu-text"><b>お守りガチャ</b><span class="small">期間限定・恒常ガチャ</span></span><svg class="ic menu-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="menu-row" onclick="showScreen('charms')"><span class="menu-ic coral"><svg class="ic"><use href="#i-spark"/></svg></span><span class="menu-text"><b>お守り</b><span class="small">装備変更・育成・コレクション</span></span><svg class="ic menu-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="menu-row" onclick="showScreen('shop')"><span class="menu-ic blue"><svg class="ic"><use href="#i-cart"/></svg></span><span class="menu-text"><b>ショップ</b><span class="small">アイテム・称号デザインの購入</span></span><svg class="ic menu-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="menu-row" onclick="showScreen('event')"><span class="menu-ic coral"><svg class="ic"><use href="#i-star"/></svg></span><span class="menu-text"><b>イベント</b><span class="small">週替わりイベントと報酬</span></span><svg class="ic menu-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="menu-row" onclick="startBoss()"><span class="menu-ic coral"><svg class="ic"><use href="#i-sword"/></svg></span><span class="menu-text"><b>ボスバトル</b><span class="small">現在のエリアのボスに挑戦</span></span><svg class="ic menu-chev"><use href="#i-chev-r"/></svg></button>
+    </div>
+
+    <div class="card menu-group">
+      <h3>学習記録</h3>
+      <button class="menu-row" onclick="showScreen('calendar')"><span class="menu-ic green"><svg class="ic"><use href="#i-target"/></svg></span><span class="menu-text"><b>学習カレンダー</b><span class="small">日ごとの学習量</span></span><svg class="ic menu-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="menu-row" onclick="openAreaDex(state.activeStage)"><span class="menu-ic blue"><svg class="ic"><use href="#i-book"/></svg></span><span class="menu-text"><b>単語図鑑</b><span class="small">エリアごとの定着状況</span></span><svg class="ic menu-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="menu-row" onclick="showScreen('mywords')"><span class="menu-ic blue"><svg class="ic"><use href="#i-layers"/></svg></span><span class="menu-text"><b>マイ単語</b><span class="small">追加した単語の管理・学習</span></span><svg class="ic menu-chev"><use href="#i-chev-r"/></svg></button>
     </div>
 
     <div class="card">
@@ -389,6 +571,7 @@
   <div class="sheet result-sheet" role="dialog" aria-modal="true" aria-label="お守りの詳細">
     <div id="itemDetailBody"></div>
     <button class="btn primary-cta" id="itemEquipBtn"></button>
+    <button class="btn secondary" id="itemGrowBtn" style="display:none;"></button>
     <button class="btn ghost" onclick="closeItemDetail()">閉じる</button>
   </div>
 </div>
@@ -406,17 +589,7 @@
 </div>
 
 <!-- ガチャ結果 -->
-<div class="modal-backdrop" id="gachaModal" style="display:none;">
-  <div class="sheet result-sheet" role="dialog" aria-modal="true" aria-labelledby="gachaResultTitle">
-    <h2 id="gachaResultTitle">ガチャ結果</h2>
-    <div id="gachaResultCards"></div>
-    <div class="btnrow">
-      <button class="btn secondary" onclick="closeGachaResult()">閉じる</button>
-      <button class="btn" id="gachaAgainBtn">もう一度引く</button>
-    </div>
-  </div>
-</div>
-
+<!-- 宝箱 -->
 <!-- セッション結果 -->
 <div class="modal-backdrop" id="resultModal" style="display:none;">
   <div class="sheet result-sheet" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
@@ -424,6 +597,22 @@
     <h2 id="resultTitle">おつかれさま！</h2>
     <div class="result-stats" id="resultStats"></div>
     <div class="small" id="resultNote"></div>
+    <div id="resultChests" style="display:none;">
+      <div class="result-chest" id="resultChestVisual" aria-hidden="true">
+        <span class="chest-glow"></span>
+        <svg viewBox="0 0 64 64">
+          <g class="chest-lid"><path d="M8 30a24 14 0 0 1 48 0Z" fill="#a9713a"/><rect x="8" y="27" width="48" height="5" fill="#f2b134"/></g>
+          <rect x="8" y="32" width="48" height="24" rx="4" fill="#8a5a2b"/>
+          <rect x="8" y="40" width="48" height="5" fill="#f2b134"/>
+          <rect x="28" y="34" width="8" height="12" rx="2" fill="#f2b134"/>
+          <circle cx="32" cy="40" r="2.4" fill="#8a5a2b"/>
+        </svg>
+        <span class="chest-burst" aria-hidden="true"></span>
+      </div>
+      <div class="small" id="resultChestText"></div>
+      <button class="btn chest-open-btn" id="resultChestBtn" onclick="openResultChests()">宝箱を開ける</button>
+      <div id="resultChestRewards"></div>
+    </div>
     <button class="btn" onclick="closeResult('home')">ホームへ</button>
     <div class="btnrow">
       <button class="btn secondary" id="resultRetry" onclick="closeResult('retry')">もう一度</button>
