@@ -67,8 +67,16 @@ function allWords(){
 }
 function invalidateCaches(){ _sensePool = null; _dictMap = null; }
 
-function level(){ return Math.floor(state.exp/100)+1; }
-function expInLevel(){ return state.exp % 100; }   // 今のレベル内での進み具合（0〜99）
+// レベルアップに必要なEXPはレベルが上がるほど増える（Lv.1→2:100、以降+20ずつ、上限1000）
+function expNeedForLevel(lv){ return Math.min(1000, 100 + (lv-1)*20); }
+function expForLevel(lv){   // そのレベルに到達する累計EXP
+  const n = lv-1;
+  if(n<=45) return 100*n + 10*n*(n-1);
+  return 100*45 + 10*45*44 + (n-45)*1000;
+}
+function level(){ let lv = 1; while(state.exp >= expForLevel(lv+1)) lv++; return lv; }
+function expInLevel(){ return state.exp - expForLevel(level()); }   // 今のレベル内での進み具合
+function expProgressPct(){ return Math.min(100, Math.round(expInLevel() / expNeedForLevel(level()) * 100)); }
 function stageWords(s){ return WORDS.slice(s*STAGE_SIZE, s*STAGE_SIZE+STAGE_SIZE).map((w,i)=>({...w, idx:s*STAGE_SIZE+i})); }
 function stageMasteredCount(s){ return stageWords(s).reduce((n,w)=>n+((state.stats[w.idx]||{}).mastered?1:0),0); }
 function pick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
@@ -349,7 +357,15 @@ function renderMode(){
   const wb = document.getElementById('weakBtn');
   if(wb){ const n = weakItems(state.splitMode).length; document.getElementById('weakCount').textContent = n+'問'; wb.disabled = n===0; }
 }
-function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),1800); }
+function toast(msg){
+  const wrap=document.getElementById('toast');
+  const t=document.createElement('div');
+  t.className='toast-item'; t.textContent=msg;
+  wrap.appendChild(t);
+  while(wrap.children.length>4) wrap.firstChild.remove();
+  requestAnimationFrame(()=>t.classList.add('show'));
+  setTimeout(()=>{ t.classList.remove('show'); setTimeout(()=>t.remove(), 300); }, 2200);
+}
 function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
 
 // ---- 世界の景色（エリアごとのテーマ） ----
@@ -514,8 +530,8 @@ function showScreen(name, opts){
 
 function renderTopStat(prefix){
   document.getElementById(prefix+'Lv').textContent = 'Lv.'+level();
-  document.getElementById(prefix+'ExpBar').style.width = expInLevel()+'%';
-  document.getElementById(prefix+'ExpWrap').setAttribute('aria-valuenow', expInLevel());
+  document.getElementById(prefix+'ExpBar').style.width = expProgressPct()+'%';
+  document.getElementById(prefix+'ExpWrap').setAttribute('aria-valuenow', expProgressPct());
   document.getElementById(prefix+'Diamond').textContent = state.totalMastered;
   document.getElementById(prefix+'Coin').textContent = state.coins;
 }
@@ -973,7 +989,7 @@ function answer(correct, btnEl){
     const reward = 50*levelAfter;
     state.coins += reward;
     if(levelAfter % 5 === 0) state.tickets += 1;
-    setTimeout(()=>{ toast('レベルアップ！ Lv.'+levelAfter+' ボーナス'+reward+'コイン'+(levelAfter%5===0?'＋チケット×1':'')); confetti(); }, 300);
+    setTimeout(()=>{ toast('レベルアップ！ Lv.'+levelAfter+' ボーナス'+reward+'コイン'+(levelAfter%5===0?'＋チケット×1':'')); }, 300);
   }
   save();
   renderCombo(); renderBossBar();
@@ -2277,7 +2293,7 @@ function touchStreak(){
   if(reward && !g.streak.rewarded.includes(g.streak.days)){
     g.streak.rewarded.push(g.streak.days);
     state.coins += reward;
-    setTimeout(()=>{ toast(g.streak.days+'日連続学習！ ボーナス'+reward+'コイン'); confetti(); }, 600);
+    setTimeout(()=>{ toast(g.streak.days+'日連続学習！ ボーナス'+reward+'コイン'); }, 600);
   }
 }
 function checkDailyGoal(){
@@ -2285,7 +2301,7 @@ function checkDailyGoal(){
   if(state.todayCount >= DAILY_GOAL && g.goalRewardDate !== dayKey()){
     g.goalRewardDate = dayKey();
     state.coins += 100;
-    setTimeout(()=>{ toast('今日の目標達成！ +100コイン'); confetti(); }, 900);
+    setTimeout(()=>{ toast('今日の目標達成！ +100コイン'); }, 900);
   }
 }
 
@@ -2905,7 +2921,7 @@ function checkNewTitles(){
   save();
   setTimeout(()=>{
     toast('称号解放！「'+fresh[0].name+'」'+(fresh.length>1 ? ' ほか'+(fresh.length-1)+'件' : ''));
-    if(fresh.some(t=>t.tier==='gold' || t.tier==='rainbow')) confetti();
+    
   }, 600);
 }
 function renderTitles(){
