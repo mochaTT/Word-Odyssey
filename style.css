@@ -1123,3 +1123,9 @@ html,body{overflow-x:hidden; max-width:100%;}
   border-radius:14px; text-align:center; box-shadow:var(--shadow); max-width:100%;
   opacity:0; transform:translateY(-6px); transition:opacity .25s, transform .25s;}
 .toast-item.show{opacity:.96; transform:none;}
+/* ミッション：まとめて受け取るは下に追従 */
+#screen-missions{padding-bottom:calc(var(--nav-h) + 96px + env(safe-area-inset-bottom,0px));}
+#screen-missions .sticky-actions{position:fixed; left:16px; right:16px;
+  bottom:calc(var(--nav-h) + 12px + env(safe-area-inset-bottom,0px));
+  max-width:528px; margin:0 auto; z-index:6;}
+#screen-missions .sticky-actions{background:transparent; box-shadow:none; border:none; padding:0;}

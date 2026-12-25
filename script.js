@@ -818,6 +818,17 @@ function startSession(){
   showScreen('study');
   nextQuestion();
 }
+function endlessItems(){
+  const words = WORDS.map((w,i)=>({...w, idx:i}))
+    .concat(state.customWords.map(c=>({...c, idx:c.id, custom:true})));
+  return buildItems(words, !!state.splitMode);
+}
+function startEndlessSession(){
+  const items = endlessItems();
+  session = { kind:'endless', stage:state.activeStage, round:1, queue: shuffle(items.slice()).slice(0,300), review:[], total: Infinity, answered:0, correct:0, split:!!state.splitMode, card: state.answerMode==='card', combo:0, maxCombo:0 };
+  showScreen('study');
+  nextQuestion();
+}
 function startCustomSession(){
   if(state.customWords.length===0){ toast('まずは単語を追加してね'); showScreen('mywords'); openWordModal(); return; }
   const split = !!state.splitMode;
@@ -829,6 +840,7 @@ function startCustomSession(){
 }
 function studyStageLabel(){
   if(session.kind==='boss') return 'ボスバトル｜'+bossName(session.stage);
+  if(session.kind==='endless') return '無限モード｜全単語'+(session.split?' ｜ 分割':'');
   if(session.kind==='custom') return 'マイ単語-'+session.round+' ｜ '+state.customWords.length+'語'+(session.split?' ｜ 分割':'');
   if(session.weak) return '復習-'+session.round+' ｜ 間違えた問題'+(session.split?' ｜ 分割':'');
   return 'STAGE '+(session.stage+1)+'-'+session.round+(session.split?' ｜ 分割':'');
@@ -841,10 +853,16 @@ function nextQuestion(){
     finishBoss(session.bossHp<=0); return;
   }
   if(session.queue.length===0){
-    if(session.kind==='boss'){ finishBoss(false); return; }
-    if(session.review.length>0 && session.round<5){
+    if(session.kind==='endless'){
+      session.round++;
+      const refill = shuffle(endlessItems()).slice(0,300);
+      session.queue = shuffle(session.review.slice()).concat(refill);
+      session.review = [];
+    }
+    else if(session.kind==='boss'){ finishBoss(false); return; }
+    else if(session.review.length>0 && session.round<5){
       session.round++; session.queue = shuffle(session.review.slice()); session.review=[];
-    } else { finishSession(); return; }
+    } else if(session.kind!=='endless') { finishSession(); return; }
   }
   session.current = session.queue.shift();
   session.answeredCurrent = false;
@@ -858,10 +876,10 @@ function renderQuestion(){
   const w = session.current;
   document.getElementById('studyStage').textContent = studyStageLabel();
   document.getElementById('studyDiamond').textContent = state.totalMastered+' / '+totalWords();
-  const pct = Math.min(100, Math.round(100*session.answered/session.total));
+  const pct = session.kind==='endless' ? 100 : Math.min(100, Math.round(100*session.answered/session.total));
   document.getElementById('qbarInner').style.width = pct+'%';
   document.getElementById('qbarWrap').setAttribute('aria-valuenow', pct);
-  document.getElementById('qCount').textContent = Math.min(session.answered+1, session.total)+' / '+session.total+'問';
+  document.getElementById('qCount').textContent = session.kind==='endless' ? (session.answered+1)+'問目' : Math.min(session.answered+1, session.total)+' / '+session.total+'問';
   document.getElementById('qRound').textContent =
     (session.kind==='stage' ? AREA_NAMES[session.stage%AREA_NAMES.length] : '')
     + (session.round>1 ? (session.kind==='stage' ? ' ・ ' : '')+'復習ラウンド '+session.round : '');
@@ -2129,7 +2147,7 @@ function serializeSession(){
   return {
     kind: session.kind, stage: session.stage, round: session.round,
     queue: session.queue, review: session.review, current: session.current || null,
-    total: session.total, answered: session.answered, correct: session.correct,
+    total: session.kind==='endless' ? 0 : session.total, answered: session.answered, correct: session.correct,
     split: !!session.split, weak: !!session.weak, card: !!session.card,
     combo: session.combo||0, maxCombo: session.maxCombo||0,
     bossHp: session.bossHp, playerHp: session.playerHp, golden: !!session.golden,
@@ -2160,7 +2178,7 @@ function restoreSession(){
   session = {
     kind: s.kind || 'stage', stage: s.stage||0, round,
     queue, review, current,
-    total: s.total || (queue.length + (s.answered||0) + 1),
+    total: s.kind==='endless' ? Infinity : (s.total || (queue.length + (s.answered||0) + 1)),
     answered: s.answered||0, correct: s.correct||0,
     split: !!s.split, weak: !!s.weak, card: !!s.card,
     combo: s.combo||0, maxCombo: s.maxCombo||0,
