@@ -39,7 +39,7 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5Z"/></symbol>
     <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 9a8 8 0 1 1-.6 6"/><path d="M4 4v5h5"/></symbol>
-    <symbol id="i-infinity" viewBox="0 0 24 24"><path d="M18.6 6.6c2.4 0 4 2.4 4 5.4s-1.6 5.4-4 5.4c-3.6 0-5-5.4-8.6-5.4-2.4 0-4 2.4-4 5.4s1.6 5.4 4 5.4c3.6 0 5-5.4 8.6-5.4" transform="translate(-1.6 -3.4) scale(0.93)"/></symbol>
+    <symbol id="i-infinity" viewBox="0 0 24 24"><path d="M7 15.5c-2.5 0-4.5-1.6-4.5-3.5S4.5 8.5 7 8.5c4 0 6 7 10 7 2.5 0 4.5-1.6 4.5-3.5S19.5 8.5 17 8.5c-4 0-6 7-10 7Z"/></symbol>
     <symbol id="i-gem" viewBox="0 0 24 24"><path d="M7 4h10l3.5 5L12 20 3.5 9Z"/><path d="M3.5 9h17M12 20 8.5 9 12 4l3.5 5L12 20"/></symbol>
     <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9M14.8 9.2c-.6-.8-1.6-1.2-2.8-1.2-1.7 0-3 .9-3 2.1 0 2.9 5.9 1.5 5.9 4 0 1.2-1.3 2.1-3 2.1-1.2 0-2.2-.5-2.8-1.3"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L19.5 6.5"/></symbol>
@@ -59,7 +59,7 @@
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.3 4.9 5.2.7-3.8 3.7.9 5.2-4.6-2.5-4.6 2.5.9-5.2L4.5 9.6l5.2-.7Z"/></symbol>
     <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 3.5c.8 3-1.2 4.6-2.6 6.2C8 11.3 7 12.7 7 14.8a5 5 0 0 0 10 0c0-1.6-.7-2.9-1.6-4.2-.5 1-1.2 1.7-2.1 2.1.3-2.9-.2-6.4-1.3-9.2Z"/></symbol>
     <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M7 5H4.5a2.5 2.5 0 0 0 2.6 4.9M17 5h2.5a2.5 2.5 0 0 1-2.6 4.9M12 14v3M8.5 20.5h7M10 17h4l.6 3.5H9.4Z"/></symbol>
-    <symbol id="i-sword" viewBox="0 0 24 24"><path d="m5 19 9.5-9.5M14 4l6 6-8.5 1.5L10 10Z"/><path d="m4 15 5 5M3.5 20.5 8 16"/></symbol>
+    <symbol id="i-sword" viewBox="0 0 24 24"><path d="M5 19l-1.5 1.5M8.5 12.5 18 3l3-1-1 3-9.5 9.5"/><path d="m12 12 4 4M4.5 15.5l4 4"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6v6c0 4.5 3 7.4 7 8.5 4-1.1 7-4 7-8.5V6Z"/><path d="m9 12 2 2 4-4.5"/></symbol>
     <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5"/></symbol>
     <symbol id="i-cart" viewBox="0 0 24 24"><path d="M3.5 5h2.5l2.2 11h10.3l2-8H7"/><circle cx="9.5" cy="20" r="1.4"/><circle cx="17.5" cy="20" r="1.4"/></symbol>
@@ -192,6 +192,7 @@
     <div class="boss-bar" id="bossBar" style="display:none;">
       <div class="boss-head"><b id="bossName">ボス</b><span class="small" id="bossHpText">HP 100 / 100</span><span class="hearts" id="playerHearts" aria-label="残り体力">♥♥♥</span></div>
       <div class="boss-hp"><span id="bossHpFill" style="width:100%"></span></div>
+      <div class="boss-state small" id="bossState"></div>
     </div>
     <div class="qbar" role="progressbar" aria-label="このセッションの進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="qbarWrap"><span id="qbarInner" style="width:0%"></span></div>
 

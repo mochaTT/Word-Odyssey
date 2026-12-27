@@ -1059,6 +1059,7 @@ button.eq-slot{cursor:pointer; font:inherit; color:inherit;}
 .collect-lv{top:8px; bottom:auto; left:8px;}
 /* 季節バナー */
 .gacha-banner.banner-christmas{background:linear-gradient(140deg,#14532d,#1d7a4f 55%,#b91c1c);}
+.gacha-banner.banner-newyear{background:linear-gradient(140deg,#8f1d2c,#c0392b 50%,#e8a93d);}
 .gacha-banner.banner-winter{background:linear-gradient(140deg,#1e3a5f,#3a7ca5 60%,#9fd4e8);}
 .gacha-banner.banner-spring{background:linear-gradient(140deg,#c2557a,#f2a0b5 60%,#fde2ec);}
 .gacha-banner.banner-summer{background:linear-gradient(140deg,#1c2b4a,#3b2a63 60%,#e0653a);}
@@ -1129,3 +1130,12 @@ html,body{overflow-x:hidden; max-width:100%;}
   bottom:calc(var(--nav-h) + 12px + env(safe-area-inset-bottom,0px));
   max-width:528px; margin:0 auto; z-index:6;}
 #screen-missions .sticky-actions{background:transparent; box-shadow:none; border:none; padding:0;}
+/* ボスバトル作り込み */
+.boss-state{margin-top:6px; color:var(--muted); font-weight:600;}
+.boss-bar.enraged{border-color:var(--coral); box-shadow:0 0 0 2px var(--coral-soft), var(--shadow-sm);}
+.boss-bar.enraged .boss-hp span{background:linear-gradient(90deg,#d92b1f,var(--coral));}
+.boss-bar.shake{animation:bossshake .45s ease;}
+@keyframes bossshake{0%,100%{transform:none}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+@media (prefers-reduced-motion: reduce){.boss-bar.shake{animation:none}}
+.boss-head b{white-space:nowrap; font-size:15px;}
+#bossHpText{white-space:nowrap;}
