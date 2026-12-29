@@ -1139,3 +1139,6 @@ html,body{overflow-x:hidden; max-width:100%;}
 @media (prefers-reduced-motion: reduce){.boss-bar.shake{animation:none}}
 .boss-head b{white-space:nowrap; font-size:15px;}
 #bossHpText{white-space:nowrap;}
+/* 検索欄の×は自前のクリアボタンだけにする（ブラウザ標準の×を隠す） */
+.dictinput::-webkit-search-cancel-button,
+.dictinput::-webkit-search-decoration{-webkit-appearance:none; appearance:none; display:none;}
