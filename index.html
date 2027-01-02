@@ -104,6 +104,7 @@
 
 
     <button class="btn primary-cta" id="homeCta" onclick="onHomeCta()"><svg class="ic"><use href="#i-play"/></svg>学習をはじめる</button>
+    <button class="discard-btn" id="discardBtn" style="display:none;" onclick="discardSession()">続きをやめて最初からにする</button>
 
     <div class="card mode-card">
       <div class="mode-row"><span class="mode-label">出題</span>
@@ -130,6 +131,10 @@
         <span class="qic blue"><svg class="ic"><use href="#i-layers"/></svg></span>
         <span class="qtext"><b>マイ単語</b><span class="small" id="homeCustomCount">0語</span></span>
         <span class="qplus" aria-hidden="true"><svg class="ic"><use href="#i-plus"/></svg></span>
+      </button>
+      <button class="quickcard clear-card" onclick="openClearCount()">
+        <span class="qic blue"><svg class="ic"><use href="#i-check"/></svg></span>
+        <span class="qtext"><b>全問正解モード</b><span class="small">全単語を正解するまで繰り返す</span></span>
       </button>
       <button class="quickcard" onclick="startEndlessSession()">
         <span class="qic blue"><svg class="ic"><use href="#i-infinity"/></svg></span>
@@ -597,6 +602,27 @@
 <!-- ガチャ結果 -->
 <!-- 宝箱 -->
 <!-- セッション結果 -->
+<div class="modal-backdrop" id="clearCountModal" style="display:none;" onclick="if(event.target===this)closeClearCount()">
+  <div class="sheet result-sheet" role="dialog" aria-modal="true" aria-labelledby="clearCountTitle">
+    <h2 id="clearCountTitle">全問正解モード</h2>
+    <p class="small">全単語からランダムに選んで、正解するまで繰り返します。何問にしますか？</p>
+    <div class="clear-counts">
+      <button class="btn" onclick="startClearSession(50)">50問</button>
+      <button class="btn" onclick="startClearSession(100)">100問</button>
+      <button class="btn" onclick="startClearSession(200)">200問</button>
+      <button class="btn" onclick="startClearSession(300)">300問</button>
+    </div>
+    <button class="btn ghost" onclick="closeClearCount()">キャンセル</button>
+  </div>
+</div>
+<div class="modal-backdrop" id="discardModal" style="display:none;" onclick="if(event.target===this)closeDiscard()">
+  <div class="sheet result-sheet" role="dialog" aria-modal="true" aria-labelledby="discardTitle">
+    <h2 id="discardTitle">続きをやめますか？</h2>
+    <p class="small" id="discardNote">学習の続きをやめて、最初からにします。</p>
+    <button class="btn" onclick="confirmDiscard()">続きをやめる</button>
+    <button class="btn ghost" onclick="closeDiscard()">キャンセル</button>
+  </div>
+</div>
 <div class="modal-backdrop" id="resultModal" style="display:none;">
   <div class="sheet result-sheet" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
     <div class="result-icon"><svg class="ic"><use href="#i-flag"/></svg></div>

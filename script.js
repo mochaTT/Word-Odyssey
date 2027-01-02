@@ -328,7 +328,31 @@ function undo(){
   if(session.card) revealCard();   // カード式は答えを表示した状態に戻す
 }
 function setAnswerMode(m){
-  state.answerMode = m==='card' ? 'card' : 'choice'; save(); renderMode();
+  state.answerMode = m==='card' ? 'card' : 'choice';
+  // 続きのセッションにも回答方式の変更を即反映する
+  if(session) session.card = state.answerMode==='card';
+  save(); renderMode();
+}
+function discardSession(){
+  if(!session) return;
+  const n = Array.isArray(session.chests) ? session.chests.length : 0;
+  document.getElementById('discardNote').textContent =
+    '学習の続きをやめて、最初からにします。' + (n ? '溜まっている宝箱'+n+'個の中身は受け取ります。' : '');
+  document.getElementById('discardModal').style.display = 'flex';
+}
+function closeDiscard(){
+  document.getElementById('discardModal').style.display = 'none';
+}
+function confirmDiscard(){
+  closeDiscard();
+  if(!session) return;
+  if(Array.isArray(session.chests) && session.chests.length){
+    pendingChests = session.chests;
+    const rewards = applyChestRewards();
+    toast('宝箱の中身を受け取った：'+rewards.map(c=>c.label).join('、'));
+  }
+  session = null; save(); renderHome();
+  toast('続きをやめました');
 }
 function setMode(split){
   state.splitMode = !!split; save(); renderMode();
@@ -562,9 +586,11 @@ function renderHome(){
   document.getElementById('homeCustomCount').textContent = state.customWords.length+'語';
   renderMode();
   renderWeak('homeWeakList', 10);
+  const db = document.getElementById('discardBtn');
+  if(db) db.style.display = session ? 'block' : 'none';
   const cta = document.getElementById('homeCta');
   if(cta) cta.innerHTML = session
-    ? '<svg class="ic"><use href="#i-play"/></svg>学習をつづける（'+(session.kind==='endless' ? session.answered+'問目' : session.answered+' / '+session.total+'問')+'）'
+    ? '<svg class="ic"><use href="#i-play"/></svg>学習をつづける（'+(session.kind==='endless' ? session.answered+'問目' : session.kind==='clear' ? '残り'+clearRemaining()+'問' : session.answered+' / '+session.total+'問')+'）'
     : '<svg class="ic"><use href="#i-play"/></svg>学習をはじめる';
 }
 function onHomeCta(){
@@ -835,6 +861,26 @@ function startEndlessSession(){
   showScreen('study');
   nextQuestion();
 }
+function openClearCount(){
+  document.getElementById('clearCountModal').style.display = 'flex';
+}
+function closeClearCount(){
+  document.getElementById('clearCountModal').style.display = 'none';
+}
+function startClearSession(count){
+  // 全問正解モード：全単語から選んだ問数が初期リスト。正解で消え、間違いはその周の最後へ回る。全問正解で終了
+  closeClearCount();
+  const n = count || state.game.clearCount || 100;
+  state.game.clearCount = n;
+  const items = shuffle(endlessItems().slice()).slice(0, n);
+  session = { kind:'clear', stage:state.activeStage, round:1, queue: items, review:[], total: items.length, answered:0, correct:0, split:!!state.splitMode, card: state.answerMode==='card', combo:0, maxCombo:0 };
+  showScreen('study');
+  nextQuestion();
+}
+function clearRemaining(){
+  if(!session) return 0;
+  return session.queue.length + session.review.length + (session.current ? 1 : 0);
+}
 function startCustomSession(){
   if(state.customWords.length===0){ toast('まずは単語を追加してね'); showScreen('mywords'); openWordModal(); return; }
   const split = !!state.splitMode;
@@ -847,6 +893,7 @@ function startCustomSession(){
 function studyStageLabel(){
   if(session.kind==='boss') return 'ボスバトル｜'+bossName(session.stage);
   if(session.kind==='endless') return '無限モード｜全単語'+(session.split?' ｜ 分割':'');
+  if(session.kind==='clear') return '全問正解｜全単語'+(session.split?' ｜ 分割':'');
   if(session.kind==='custom') return 'マイ単語-'+session.round+' ｜ '+state.customWords.length+'語'+(session.split?' ｜ 分割':'');
   if(session.weak) return '復習-'+session.round+' ｜ 間違えた問題'+(session.split?' ｜ 分割':'');
   return 'STAGE '+(session.stage+1)+'-'+session.round+(session.split?' ｜ 分割':'');
@@ -866,7 +913,7 @@ function nextQuestion(){
       session.review = [];
     }
     else if(session.kind==='boss'){ finishBoss(false); return; }
-    else if(session.review.length>0 && session.round<5){
+    else if(session.review.length>0 && (session.kind==='clear' || session.round<5)){
       session.round++; session.queue = shuffle(session.review.slice()); session.review=[];
     } else if(session.kind!=='endless') { finishSession(); return; }
   }
@@ -882,13 +929,13 @@ function renderQuestion(){
   const w = session.current;
   document.getElementById('studyStage').textContent = studyStageLabel();
   document.getElementById('studyDiamond').textContent = state.totalMastered+' / '+totalWords();
-  const pct = session.kind==='endless' ? 100 : Math.min(100, Math.round(100*session.answered/session.total));
+  const pct = session.kind==='endless' ? 100 : session.kind==='clear' ? Math.min(100, Math.round(100*(session.total-clearRemaining())/session.total)) : Math.min(100, Math.round(100*session.answered/session.total));
   document.getElementById('qbarInner').style.width = pct+'%';
   document.getElementById('qbarWrap').setAttribute('aria-valuenow', pct);
-  document.getElementById('qCount').textContent = session.kind==='endless' ? (session.answered+1)+'問目' : Math.min(session.answered+1, session.total)+' / '+session.total+'問';
+  document.getElementById('qCount').textContent = session.kind==='endless' ? (session.answered+1)+'問目' : session.kind==='clear' ? '残り '+clearRemaining()+'問' : Math.min(session.answered+1, session.total)+' / '+session.total+'問';
   document.getElementById('qRound').textContent =
     (session.kind==='stage' ? AREA_NAMES[session.stage%AREA_NAMES.length] : '')
-    + (session.round>1 ? (session.kind==='stage' ? ' ・ ' : '')+'復習ラウンド '+session.round : '');
+    + (session.kind==='clear' ? session.round+'周目' : session.round>1 ? (session.kind==='stage' ? ' ・ ' : '')+'復習ラウンド '+session.round : '');
   document.getElementById('studyWord').textContent = w.w;
   document.getElementById('swipeCard').classList.toggle('golden', !!session.golden);
   document.getElementById('studyGolden').style.display = session.golden ? 'inline-block' : 'none';
@@ -1075,7 +1122,7 @@ function finishSession(){
     if(cleared && state.unlockedStage===s && s<NUM_STAGES-1){ state.unlockedStage++; unlocked = true; }
   }
   trackMission('finish');
-  document.getElementById('resultTitle').textContent = session.kind==='endless' ? '無限モード終了！' : 'おつかれさま！';
+  document.getElementById('resultTitle').textContent = session.kind==='endless' ? '無限モード終了！' : session.kind==='clear' ? '全問正解！' : 'おつかれさま！';
   lastSession = { kind:session.kind, total:session.total, answered:session.answered, correct:session.correct, unlocked };
   pendingChests = Array.isArray(session.chests) ? session.chests : [];
   session = null; save();
@@ -1102,6 +1149,7 @@ function closeResult(action){
     if(lastSession.kind==='custom') return startCustomSession();
     if(lastSession.kind==='weak') return startWeakSession();
     if(lastSession.kind==='endless') return startEndlessSession();
+    if(lastSession.kind==='clear') return startClearSession();
     return startSession();
   }
   if(action==='weak') return startWeakSession();
@@ -2212,7 +2260,7 @@ function restoreSession(){
   let round = s.round || 1;
   // 回答済みの問題で閉じていたら、次の問題へ進める（二重カウント防止）
   if(!current || s.answeredCurrent){
-    if(queue.length===0 && review.length>0 && round<5){
+    if(queue.length===0 && review.length>0 && (s.kind==='clear' || round<5)){
       round++; queue.push(...review); review.length = 0;
     }
     current = queue.shift() || null;

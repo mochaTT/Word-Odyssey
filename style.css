@@ -1142,3 +1142,18 @@ html,body{overflow-x:hidden; max-width:100%;}
 /* 検索欄の×は自前のクリアボタンだけにする（ブラウザ標準の×を隠す） */
 .dictinput::-webkit-search-cancel-button,
 .dictinput::-webkit-search-decoration{-webkit-appearance:none; appearance:none; display:none;}
+
+/* 全問正解モードは横長カード */
+#screen-home .quickcard.clear-card{grid-column:span 4; flex-direction:row; align-items:center; text-align:left; gap:11px; padding:13px 14px;}
+#screen-home .quickcard.clear-card .qtext{align-items:flex-start;}
+#screen-home .quickcard.clear-card .qtext b{font-size:13.5px;}
+#screen-home .quickcard.clear-card .qtext .small{display:block; font-size:11px;}
+
+.clear-counts{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:16px 0 10px;}
+.clear-counts .btn{margin:0;}
+#clearCountModal .btn.ghost{background:var(--surface); color:var(--text); border:1px solid var(--border); box-shadow:none;}
+
+.discard-btn{display:block; margin:-6px auto 14px; background:none; border:none; color:var(--muted); font-size:12.5px; text-decoration:underline; cursor:pointer; padding:4px 8px;}
+
+#discardModal .btn.ghost{background:var(--surface); color:var(--text); border:1px solid var(--border); box-shadow:none;}
+#discardModal .btn{margin-top:10px;}
